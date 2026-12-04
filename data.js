@@ -1069,7 +1069,7 @@
   {
     "id": "animated-series",
     "text": "Назови зарубежный или российский мультсериал (не аниме)",
-    "count": 358,
+    "count": 429,
     "strictShape": false
   },
   {
@@ -2078,7 +2078,7 @@
 
   function fetchChunkWithRetry(promptId, attempt = 0) {
     const opts = attempt > 0 ? { cache: 'reload' } : undefined;
-    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261129a`, opts)
+    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261204a`, opts)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status} for ${promptId}`);
         return res.json();
