@@ -805,7 +805,7 @@
   {
     "id": "cis-music-artist",
     "text": "Назови русскоязычную группу или исполнителя (Россия и СНГ)",
-    "count": 682,
+    "count": 699,
     "strictShape": false
   },
   {
@@ -949,13 +949,13 @@
   {
     "id": "world-literature",
     "text": "Назови произведение зарубежной литературы (книгу, роман или пьесу)",
-    "count": 682,
+    "count": 712,
     "strictShape": false
   },
   {
     "id": "film-director",
     "text": "Назови известного кинорежиссёра",
-    "count": 1083,
+    "count": 1102,
     "strictShape": false
   },
   {
@@ -1057,7 +1057,7 @@
   {
     "id": "historic-event",
     "text": "Назови крупное историческое событие, битву или эпоху",
-    "count": 995,
+    "count": 1009,
     "strictShape": false
   },
   {
@@ -1123,7 +1123,7 @@
   {
     "id": "philosopher",
     "text": "Назови известного философа или мыслителя",
-    "count": 169,
+    "count": 198,
     "strictShape": false
   },
   {
@@ -1153,7 +1153,7 @@
   {
     "id": "asian-dish",
     "text": "Назови блюдо японской, китайской, корейской или тайской кухни",
-    "count": 162,
+    "count": 168,
     "strictShape": false
   },
   {
@@ -1207,7 +1207,7 @@
   {
     "id": "myth-egypt-slavic",
     "text": "Назови бога или существо из славянской, египетской или восточной мифологии",
-    "count": 162,
+    "count": 190,
     "strictShape": false
   },
   {
@@ -1339,7 +1339,7 @@
   {
     "id": "cs-term-map",
     "text": "Назови карту, оружие или термин из Counter-Strike (CS:GO / CS2)",
-    "count": 188,
+    "count": 205,
     "strictShape": false
   },
   {
@@ -2078,7 +2078,7 @@
 
   function fetchChunkWithRetry(promptId, attempt = 0) {
     const opts = attempt > 0 ? { cache: 'reload' } : undefined;
-    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261206a`, opts)
+    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261209a`, opts)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status} for ${promptId}`);
         return res.json();
