@@ -1843,7 +1843,7 @@
   {
     "id": "country-no-a",
     "text": "Назови страну мира, в русском названии которой НЕТ буквы А",
-    "count": 50,
+    "count": 60,
     "strictShape": true
   },
   {
@@ -2078,7 +2078,7 @@
 
   function fetchChunkWithRetry(promptId, attempt = 0) {
     const opts = attempt > 0 ? { cache: 'reload' } : undefined;
-    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261209a`, opts)
+    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261210a`, opts)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status} for ${promptId}`);
         return res.json();
