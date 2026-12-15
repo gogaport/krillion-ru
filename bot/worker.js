@@ -22,21 +22,22 @@
 const ALLOWED_ORIGINS = new Set([
   'https://krillion-ru.online',
   'https://www.krillion-ru.online',
-  'http://localhost:3000',
-  'http://localhost:5173',
-  'http://127.0.0.1:5500',
-  'http://127.0.0.1:8080',
+  'https://gogaportwine.online',
 ]);
 
-// Rate-limit на отправку репортов: не чаще 1 сообщения раз в 20 сек с одного IP
-const RATE_LIMIT_MS = 20_000;
-const recentByIp = new Map();
+// Rate-limit: /feedback не чаще 1 раза в 20 сек с IP, /replies не чаще 1 раза в 2 сек с IP
+const FEEDBACK_RATE_LIMIT_SEC = 20;
+const REPLIES_RATE_LIMIT_SEC = 2;
+const MAX_PUBLIC_BODY_BYTES = 8 * 1024;
+const MAX_WEBHOOK_BODY_BYTES = 64 * 1024;
+const recentByKey = new Map();
 
 // Время хранения обращений и ответов в KV — 90 дней
 const REPORT_TTL_SECONDS = 90 * 24 * 60 * 60;
 const MAX_REPORT_IDS_PER_QUERY = 20;
 const MAX_REPLIES_PER_REPORT = 10;
 const REPORT_ID_RE = /^[a-zA-Z0-9_-]{8,48}$/;
+const CONTROL_CHARS_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g;
 
 const CATEGORY_META = {
   'missing-answer': { emoji: '❓', label: 'Нет ответа в базе' },
@@ -49,7 +50,12 @@ function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function isAllowedOrigin(origin) {
+  return !origin || ALLOWED_ORIGINS.has(origin);
 }
 
 function corsHeaders(origin) {
@@ -68,6 +74,7 @@ function jsonResponse(data, status, origin) {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
       ...corsHeaders(origin),
     },
   });
@@ -75,7 +82,7 @@ function jsonResponse(data, status, origin) {
 
 function cleanText(value, maxLen) {
   if (typeof value !== 'string') return '';
-  return value.trim().slice(0, maxLen);
+  return value.replace(CONTROL_CHARS_RE, '').trim().slice(0, maxLen);
 }
 
 function normalizeReportId(rawId) {
@@ -87,22 +94,76 @@ function normalizeReportId(rawId) {
 
 function generateReportId() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID().replace(/-/g, '').slice(0, 24);
+    return crypto.randomUUID().replace(/-/g, '');
   }
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 14)}`;
 }
 
-function checkRateLimit(ip) {
-  if (!ip) return true;
+function timingSafeEqual(a, b) {
+  const enc = new TextEncoder();
+  const ab = enc.encode(String(a || ''));
+  const bb = enc.encode(String(b || ''));
+  let diff = ab.length ^ bb.length;
+  const maxLen = Math.max(ab.length, bb.length);
+  for (let i = 0; i < maxLen; i++) {
+    diff |= (ab[i] || 0) ^ (bb[i] || 0);
+  }
+  return diff === 0;
+}
+
+async function readJsonWithLimit(request, maxBytes) {
+  const contentLength = Number(request.headers.get('Content-Length') || 0);
+  if (contentLength > maxBytes) {
+    return { error: 'Слишком большой запрос.', status: 413 };
+  }
+  const text = await request.text();
+  if (new TextEncoder().encode(text).length > maxBytes) {
+    return { error: 'Слишком большой запрос.', status: 413 };
+  }
+  try {
+    const data = JSON.parse(text);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return { error: 'Некорректный формат запроса.', status: 400 };
+    }
+    return { data };
+  } catch {
+    return { error: 'Некорректный формат запроса.', status: 400 };
+  }
+}
+
+async function checkRateLimit(bucket, ip, windowSec) {
+  const key = `${bucket}:${ip || 'unknown'}`;
   const now = Date.now();
-  const prev = recentByIp.get(ip) || 0;
-  if (now - prev < RATE_LIMIT_MS) {
+  const windowMs = windowSec * 1000;
+
+  const prev = recentByKey.get(key) || 0;
+  if (now - prev < windowMs) {
     return false;
   }
-  recentByIp.set(ip, now);
-  if (recentByIp.size > 500) {
-    for (const [k, ts] of recentByIp) {
-      if (now - ts > RATE_LIMIT_MS * 3) recentByIp.delete(k);
+
+  // Persist across Worker isolates in the same Cloudflare PoP using the free Cache API.
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  const cacheReq = cache ? new Request(`https://rate-limit.internal/${encodeURIComponent(key)}`) : null;
+  if (cache && cacheReq) {
+    try {
+      const hit = await cache.match(cacheReq);
+      if (hit) {
+        recentByKey.set(key, now);
+        return false;
+      }
+      await cache.put(
+        cacheReq,
+        new Response('1', { headers: { 'Cache-Control': `max-age=${windowSec}` } })
+      );
+    } catch {
+      // Fall back to isolate-local Map if Cache API is unavailable (e.g. local tests).
+    }
+  }
+
+  recentByKey.set(key, now);
+  if (recentByKey.size > 500) {
+    for (const [k, ts] of recentByKey) {
+      if (now - ts > 120_000) recentByKey.delete(k);
     }
   }
   return true;
@@ -125,6 +186,9 @@ async function sendTelegramMessage(env, chatId, htmlText, extra = {}) {
 }
 
 async function handleFeedback(request, env, origin) {
+  if (!isAllowedOrigin(origin)) {
+    return jsonResponse({ ok: false, error: 'Запрещённый источник запроса.' }, 403, origin);
+  }
   if (!env.BOT_TOKEN || !env.ADMIN_CHAT_ID) {
     return jsonResponse(
       { ok: false, error: 'Бот ещё не настроен на сервере (не заданы BOT_TOKEN / ADMIN_CHAT_ID).' },
@@ -133,20 +197,19 @@ async function handleFeedback(request, env, origin) {
     );
   }
 
-  let payload;
-  try {
-    payload = await request.json();
-  } catch {
-    return jsonResponse({ ok: false, error: 'Некорректный формат запроса.' }, 400, origin);
+  const parsed = await readJsonWithLimit(request, MAX_PUBLIC_BODY_BYTES);
+  if (parsed.error) {
+    return jsonResponse({ ok: false, error: parsed.error }, parsed.status, origin);
   }
+  const payload = parsed.data;
 
   // Honeypot: если скрытое поле заполнено — это спам-бот, тихо возвращаем успех
-  if (payload && typeof payload.website === 'string' && payload.website.trim().length > 0) {
+  if (typeof payload.website === 'string' && payload.website.trim().length > 0) {
     return jsonResponse({ ok: true }, 200, origin);
   }
 
-  const clientIp = request.headers.get('CF-Connecting-IP') || '';
-  if (!checkRateLimit(clientIp)) {
+  const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+  if (!(await checkRateLimit('feedback', clientIp, FEEDBACK_RATE_LIMIT_SEC))) {
     return jsonResponse(
       { ok: false, error: 'Слишком частая отправка. Подождите 20 секунд и попробуйте снова.' },
       429,
@@ -154,16 +217,17 @@ async function handleFeedback(request, env, origin) {
     );
   }
 
-  const category = cleanText(payload?.category, 40);
+  const category = cleanText(payload.category, 40);
   const meta = CATEGORY_META[category] || { emoji: '📩', label: 'Обратная связь' };
 
-  const promptText = cleanText(payload?.prompt, 200);
-  const answerText = cleanText(payload?.answer, 150);
-  const descText   = cleanText(payload?.description, 1000);
-  const contact    = cleanText(payload?.contact, 120);
-  const modeInfo   = cleanText(payload?.modeInfo, 120);
-  const pageUrl    = cleanText(payload?.pageUrl, 200);
-  const reportId   = normalizeReportId(payload?.reportId) || generateReportId();
+  const promptText = cleanText(payload.prompt, 200);
+  const answerText = cleanText(payload.answer, 150);
+  const descText   = cleanText(payload.description, 1000);
+  const contact    = cleanText(payload.contact, 120);
+  const modeInfo   = cleanText(payload.modeInfo, 120);
+  const pageUrl    = cleanText(payload.pageUrl, 200);
+  // Always generate reportId server-side so a client cannot overwrite an existing KV record.
+  const reportId   = generateReportId();
 
   if (!descText && !promptText && !answerText) {
     return jsonResponse(
@@ -242,12 +306,19 @@ async function handleFeedback(request, env, origin) {
 }
 
 async function handleRepliesQuery(request, env, origin) {
-  let payload;
-  try {
-    payload = await request.json();
-  } catch {
-    return jsonResponse({ ok: false, error: 'Некорректный формат запроса.' }, 400, origin);
+  if (!isAllowedOrigin(origin)) {
+    return jsonResponse({ ok: false, error: 'Запрещённый источник запроса.' }, 403, origin);
   }
+  const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+  if (!(await checkRateLimit('replies', clientIp, REPLIES_RATE_LIMIT_SEC))) {
+    return jsonResponse({ ok: false, error: 'Слишком частые запросы.' }, 429, origin);
+  }
+
+  const parsed = await readJsonWithLimit(request, MAX_PUBLIC_BODY_BYTES);
+  if (parsed.error) {
+    return jsonResponse({ ok: false, error: parsed.error }, parsed.status, origin);
+  }
+  const payload = parsed.data;
 
   const rawIds = Array.isArray(payload?.ids) ? payload.ids : [];
   const uniqueIds = [];
@@ -378,19 +449,19 @@ async function handleAdminReply(env, message, isEdited) {
 }
 
 async function handleTelegramWebhook(request, env) {
-  if (env.WEBHOOK_SECRET) {
-    const headerSecret = request.headers.get('X-Telegram-Bot-Api-Secret-Token') || '';
-    if (headerSecret !== env.WEBHOOK_SECRET) {
-      return new Response('Forbidden', { status: 403 });
-    }
+  if (!env.WEBHOOK_SECRET) {
+    return new Response('Webhook secret is not configured', { status: 503 });
+  }
+  const headerSecret = request.headers.get('X-Telegram-Bot-Api-Secret-Token') || '';
+  if (!timingSafeEqual(headerSecret, env.WEBHOOK_SECRET)) {
+    return new Response('Forbidden', { status: 403 });
   }
 
-  let update;
-  try {
-    update = await request.json();
-  } catch {
-    return new Response('Bad Request', { status: 400 });
+  const parsed = await readJsonWithLimit(request, MAX_WEBHOOK_BODY_BYTES);
+  if (parsed.error) {
+    return new Response(parsed.error, { status: parsed.status });
   }
+  const update = parsed.data;
 
   const isEdited = Boolean(update?.edited_message && !update?.message);
   const message = update?.message || update?.edited_message;
