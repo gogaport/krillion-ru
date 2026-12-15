@@ -1693,7 +1693,7 @@
   {
     "id": "proverb-idiom-ru",
     "text": "Назови известную русскую пословицу, поговорку или фразеологизм",
-    "count": 209,
+    "count": 398,
     "strictShape": false
   },
   {
@@ -2078,7 +2078,7 @@
 
   function fetchChunkWithRetry(promptId, attempt = 0) {
     const opts = attempt > 0 ? { cache: 'reload' } : undefined;
-    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261212a`, opts)
+    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261215a`, opts)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status} for ${promptId}`);
         return res.json();
