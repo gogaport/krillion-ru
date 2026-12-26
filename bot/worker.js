@@ -57,12 +57,15 @@ const MAX_ROOM_PLAYERS = 50;
 const ROOM_QUESTIONS_COUNT = 7;
 const ALLOWED_ROOM_MODES = new Set(['random', 'theme', 'daily', 'expedition']);
 const ALLOWED_TIERS = new Set(['plankton', 'tooclever', 'schooler', 'rare', 'deepcut', 'krillion', 'miss']);
+const ALLOWED_PLAYER_STATUSES = new Set(['lobby', 'playing', 'finished']);
 const ROOM_CREATE_WINDOW_SEC = 60;
 const ROOM_CREATE_MAX_REQ = 20;
 const ROOM_SUBMIT_WINDOW_SEC = 60;
 const ROOM_SUBMIT_MAX_REQ = 40;
+const ROOM_PRESENCE_WINDOW_SEC = 60;
+const ROOM_PRESENCE_MAX_REQ = 120;
 const ROOM_GET_WINDOW_SEC = 60;
-const ROOM_GET_MAX_REQ = 120;
+const ROOM_GET_MAX_REQ = 180;
 
 const CATEGORY_META = {
   'missing-answer': { emoji: '❓', label: 'Нет ответа в базе' },
@@ -568,15 +571,87 @@ function generateRoomCode() {
   return code;
 }
 
+function normalizePlayerStatus(player) {
+  if (!player || typeof player !== 'object') return 'finished';
+  const s = typeof player.status === 'string' ? player.status.trim().toLowerCase() : '';
+  if (ALLOWED_PLAYER_STATUSES.has(s)) return s;
+  // Backwards compatibility with rooms saved before presence tracking
+  return Number(player.finishedAt) > 0 ? 'finished' : 'lobby';
+}
+
 function sortRoomPlayers(players) {
   if (!Array.isArray(players)) return [];
+  const statusRank = { finished: 0, playing: 1, lobby: 2 };
   return players.slice().sort((a, b) => {
-    const scoreDiff = (Number(b.score) || 0) - (Number(a.score) || 0);
-    if (scoreDiff !== 0) return scoreDiff;
-    const timeDiff = (Number(a.finishedAt) || 0) - (Number(b.finishedAt) || 0);
-    if (timeDiff !== 0) return timeDiff;
-    return (Number(b.depth) || 0) - (Number(a.depth) || 0);
+    const sa = normalizePlayerStatus(a);
+    const sb = normalizePlayerStatus(b);
+    if (statusRank[sa] !== statusRank[sb]) {
+      return statusRank[sa] - statusRank[sb];
+    }
+    if (sa === 'finished') {
+      const scoreDiff = (Number(b.score) || 0) - (Number(a.score) || 0);
+      if (scoreDiff !== 0) return scoreDiff;
+      const timeDiff = (Number(a.finishedAt) || 0) - (Number(b.finishedAt) || 0);
+      if (timeDiff !== 0) return timeDiff;
+      return (Number(b.depth) || 0) - (Number(a.depth) || 0);
+    }
+    if (sa === 'playing') {
+      const ansDiff = (Number(b.answeredCount) || 0) - (Number(a.answeredCount) || 0);
+      if (ansDiff !== 0) return ansDiff;
+      const rndDiff = (Number(b.currentRound) || 0) - (Number(a.currentRound) || 0);
+      if (rndDiff !== 0) return rndDiff;
+      return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
+    }
+    return (Number(a.joinedAt) || Number(a.updatedAt) || 0) - (Number(b.joinedAt) || Number(b.updatedAt) || 0);
   });
+}
+
+function buildPublicRoomPayload(room, viewerId) {
+  const totalRounds = Array.isArray(room.questionIds) ? room.questionIds.length : ROOM_QUESTIONS_COUNT;
+  const sorted = sortRoomPlayers(room.players);
+  const normViewer = typeof viewerId === 'string' && PLAYER_ID_RE.test(viewerId.trim()) ? viewerId.trim() : '';
+  const viewerEntry = normViewer
+    ? sorted.find((p) => p && String(p.playerId) === normViewer)
+    : null;
+  const viewerFinished = Boolean(viewerEntry && normalizePlayerStatus(viewerEntry) === 'finished');
+
+  const publicPlayers = sorted.map((p) => {
+    const status = normalizePlayerStatus(p);
+    const isSelf = Boolean(normViewer && String(p.playerId) === normViewer);
+    const answeredCount = status === 'finished'
+      ? totalRounds
+      : Math.max(0, Math.min(totalRounds, Number(p.answeredCount) || 0));
+    const currentRound = status === 'finished'
+      ? totalRounds
+      : status === 'playing'
+        ? Math.max(1, Math.min(totalRounds, Number(p.currentRound) || (answeredCount + 1)))
+        : 0;
+    const base = {
+      playerId: String(p.playerId || ''),
+      name: String(p.name || 'Игрок'),
+      buddyId: sanitizeBuddyId(p.buddyId),
+      status,
+      currentRound,
+      answeredCount,
+      totalRounds,
+      score: status === 'finished' ? (Number(p.score) || 0) : 0,
+      depth: status === 'finished' ? (Number(p.depth) || 0) : 0,
+      joinedAt: Number(p.joinedAt) || Number(p.finishedAt) || 0,
+      updatedAt: Number(p.updatedAt) || Number(p.finishedAt) || 0,
+      finishedAt: status === 'finished' ? (Number(p.finishedAt) || 0) : 0,
+    };
+    // Anti-spoiler: only expose round-by-round answers of finished players once the viewer has also finished.
+    if (status === 'finished' && Array.isArray(p.rounds) && (viewerFinished || isSelf)) {
+      base.rounds = p.rounds;
+    }
+    return base;
+  });
+
+  return {
+    ...room,
+    viewerFinished,
+    players: publicPlayers,
+  };
 }
 
 function normalizeRoomCode(raw) {
@@ -671,6 +746,8 @@ async function handleCreateRoom(request, env, origin) {
 
   const creatorName = cleanText(payload.creatorName, 24) || 'Капитан';
   const creatorBuddy = sanitizeBuddyId(payload.creatorBuddy);
+  const rawCreatorId = typeof payload.creatorPlayerId === 'string' ? payload.creatorPlayerId.trim() : '';
+  const creatorPlayerId = PLAYER_ID_RE.test(rawCreatorId) ? rawCreatorId : '';
 
   let code = '';
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -686,6 +763,25 @@ async function handleCreateRoom(request, env, origin) {
   }
 
   const now = Date.now();
+  const initialPlayers = creatorPlayerId
+    ? [
+        {
+          playerId: creatorPlayerId,
+          name: creatorName,
+          buddyId: creatorBuddy,
+          status: 'lobby',
+          currentRound: 0,
+          answeredCount: 0,
+          score: 0,
+          depth: 0,
+          rounds: [],
+          joinedAt: now,
+          updatedAt: now,
+          finishedAt: 0,
+        },
+      ]
+    : [];
+
   const room = {
     code,
     mode,
@@ -696,17 +792,18 @@ async function handleCreateRoom(request, env, origin) {
     creatorBuddy,
     createdAt: now,
     expiresAt: now + ROOM_TTL_SECONDS * 1000,
-    players: [],
+    players: initialPlayers,
   };
 
   await env.ROOMS_KV.put(`room:${code}`, JSON.stringify(room), {
     expirationTtl: ROOM_TTL_SECONDS,
   });
 
-  return jsonResponse({ ok: true, code, room }, 201, origin);
+  const publicRoom = buildPublicRoomPayload(room, creatorPlayerId);
+  return jsonResponse({ ok: true, code, room: publicRoom }, 201, origin);
 }
 
-async function handleGetRoom(request, env, origin, rawCode) {
+async function handleGetRoom(request, env, origin, rawCode, viewerId = '') {
   if (!isAllowedOrigin(origin)) {
     return jsonResponse({ ok: false, error: 'Запрещённый источник запроса.' }, 403, origin);
   }
@@ -729,19 +826,145 @@ async function handleGetRoom(request, env, origin, rawCode) {
     return jsonResponse({ ok: false, error: 'room_not_found' }, 404, origin);
   }
 
-  const sortedPlayers = sortRoomPlayers(room.players);
+  const publicRoom = buildPublicRoomPayload(room, viewerId);
   return jsonResponse(
     {
       ok: true,
       code,
-      room: {
-        ...room,
-        players: sortedPlayers,
-      },
+      room: publicRoom,
     },
     200,
     origin
   );
+}
+
+async function handlePresenceRoom(request, env, origin, rawCode) {
+  if (!isAllowedOrigin(origin)) {
+    return jsonResponse({ ok: false, error: 'Запрещённый источник запроса.' }, 403, origin);
+  }
+  if (!env.ROOMS_KV) {
+    return jsonResponse({ ok: false, error: 'rooms_kv_not_configured' }, 503, origin);
+  }
+
+  const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+  if (!checkWindowRateLimit('rooms_presence', clientIp, ROOM_PRESENCE_WINDOW_SEC, ROOM_PRESENCE_MAX_REQ)) {
+    return jsonResponse({ ok: false, error: 'Слишком частые обновления статуса.' }, 429, origin);
+  }
+
+  const code = normalizeRoomCode(rawCode);
+  if (!code) {
+    return jsonResponse({ ok: false, error: 'room_not_found' }, 404, origin);
+  }
+
+  const room = await env.ROOMS_KV.get(`room:${code}`, { type: 'json' }).catch(() => null);
+  if (!room || !Array.isArray(room.questionIds)) {
+    return jsonResponse({ ok: false, error: 'room_not_found' }, 404, origin);
+  }
+
+  const parsed = await readJsonWithLimit(request, MAX_ROOM_BODY_BYTES);
+  if (parsed.error) {
+    return jsonResponse({ ok: false, error: parsed.error }, parsed.status, origin);
+  }
+  const payload = parsed.data;
+
+  const playerId = typeof payload.playerId === 'string' ? payload.playerId.trim() : '';
+  if (!PLAYER_ID_RE.test(playerId)) {
+    return jsonResponse({ ok: false, error: 'Некорректный идентификатор игрока.' }, 400, origin);
+  }
+
+  const name = cleanText(payload.name, 24) || 'Гость';
+  const buddyId = sanitizeBuddyId(payload.buddyId);
+  const reqStatus = cleanText(payload.status || 'lobby', 16).toLowerCase();
+  if (reqStatus !== 'lobby' && reqStatus !== 'playing') {
+    return jsonResponse({ ok: false, error: 'Некорректный статус игрока.' }, 400, origin);
+  }
+
+  const totalRounds = room.questionIds.length;
+  const rawRound = Number(payload.currentRound);
+  const rawAnswered = Number(payload.answeredCount);
+  const answeredCount = Number.isFinite(rawAnswered)
+    ? Math.max(0, Math.min(totalRounds, Math.round(rawAnswered)))
+    : 0;
+  const currentRound = reqStatus === 'playing'
+    ? (Number.isFinite(rawRound) ? Math.max(1, Math.min(totalRounds, Math.round(rawRound))) : Math.min(totalRounds, answeredCount + 1))
+    : 0;
+
+  const players = Array.isArray(room.players) ? room.players.slice() : [];
+  const existingIdx = players.findIndex((p) => p && String(p.playerId) === playerId);
+  const now = Date.now();
+
+  if (existingIdx !== -1) {
+    const prev = players[existingIdx];
+    const prevStatus = normalizePlayerStatus(prev);
+    // Never overwrite a finished player's score/rounds when they reopen the lobby.
+    if (prevStatus === 'finished' && reqStatus === 'lobby') {
+      players[existingIdx] = {
+        ...prev,
+        name: payload.name ? name : (prev.name || name),
+        buddyId,
+        updatedAt: now,
+      };
+    } else if (prevStatus === 'playing' && reqStatus === 'lobby') {
+      // Keep active playing progress intact if lobby modal is simply reopened; only refresh name/buddy.
+      players[existingIdx] = {
+        ...prev,
+        name: payload.name ? name : (prev.name || name),
+        buddyId,
+        updatedAt: now,
+      };
+    } else {
+      players[existingIdx] = {
+        ...prev,
+        playerId,
+        name,
+        buddyId,
+        status: reqStatus,
+        currentRound,
+        answeredCount,
+        score: prevStatus === 'finished' && reqStatus === 'playing' ? 0 : (Number(prev.score) || 0),
+        depth: prevStatus === 'finished' && reqStatus === 'playing' ? 0 : (Number(prev.depth) || 0),
+        rounds: prevStatus === 'finished' && reqStatus === 'playing' ? [] : (Array.isArray(prev.rounds) ? prev.rounds : []),
+        joinedAt: Number(prev.joinedAt) || now,
+        updatedAt: now,
+        finishedAt: reqStatus === 'playing' ? 0 : (Number(prev.finishedAt) || 0),
+      };
+    }
+  } else {
+    if (players.length >= MAX_ROOM_PLAYERS) {
+      return jsonResponse({ ok: false, error: 'room_full' }, 409, origin);
+    }
+    players.push({
+      playerId,
+      name,
+      buddyId,
+      status: reqStatus,
+      currentRound,
+      answeredCount,
+      score: 0,
+      depth: 0,
+      rounds: [],
+      joinedAt: now,
+      updatedAt: now,
+      finishedAt: 0,
+    });
+  }
+
+  const sortedPlayers = sortRoomPlayers(players);
+  const updatedRoom = {
+    ...room,
+    players: sortedPlayers,
+  };
+
+  const remainingTtl = room.expiresAt
+    ? Math.max(60, Math.min(ROOM_TTL_SECONDS, Math.ceil((room.expiresAt - now) / 1000)))
+    : ROOM_TTL_SECONDS;
+
+  await env.ROOMS_KV.put(`room:${code}`, JSON.stringify(updatedRoom), {
+    expirationTtl: remainingTtl,
+  });
+
+  const publicRoom = buildPublicRoomPayload(updatedRoom, playerId);
+  return jsonResponse({ ok: true, code, room: publicRoom, players: publicRoom.players }, 200, origin);
 }
 
 async function handleSubmitRoom(request, env, origin, rawCode) {
@@ -784,8 +1007,9 @@ async function handleSubmitRoom(request, env, origin, rawCode) {
   }
 
   const buddyId = sanitizeBuddyId(payload.buddyId);
-  const maxScore = room.questionIds.length * 100;
-  const maxDepth = room.questionIds.length * 1000;
+  const totalRounds = room.questionIds.length;
+  const maxScore = totalRounds * 100;
+  const maxDepth = totalRounds * 1000;
 
   const score = Number(payload.score);
   const depth = Number(payload.depth);
@@ -800,14 +1024,20 @@ async function handleSubmitRoom(request, env, origin, rawCode) {
   const players = Array.isArray(room.players) ? room.players.slice() : [];
   const existingIdx = players.findIndex((p) => p && String(p.playerId) === playerId);
   const finishedAt = Date.now();
+  const prevJoinedAt = existingIdx !== -1 ? (Number(players[existingIdx].joinedAt) || finishedAt) : finishedAt;
 
   const entry = {
     playerId,
     name,
     buddyId,
+    status: 'finished',
+    currentRound: totalRounds,
+    answeredCount: totalRounds,
     score,
     depth,
     rounds,
+    joinedAt: prevJoinedAt,
+    updatedAt: finishedAt,
     finishedAt,
   };
 
@@ -834,7 +1064,8 @@ async function handleSubmitRoom(request, env, origin, rawCode) {
     expirationTtl: remainingTtl,
   });
 
-  return jsonResponse({ ok: true, code, room: updatedRoom, players: sortedPlayers }, 200, origin);
+  const publicRoom = buildPublicRoomPayload(updatedRoom, playerId);
+  return jsonResponse({ ok: true, code, room: publicRoom, players: publicRoom.players }, 200, origin);
 }
 
 export default {
@@ -858,6 +1089,11 @@ export default {
       return handleCreateRoom(request, env, origin);
     }
 
+    const presenceMatch = url.pathname.match(/^\/api\/rooms\/([^/]+)\/presence$/);
+    if (request.method === 'POST' && presenceMatch) {
+      return handlePresenceRoom(request, env, origin, presenceMatch[1]);
+    }
+
     const submitMatch = url.pathname.match(/^\/api\/rooms\/([^/]+)\/submit$/);
     if (request.method === 'POST' && submitMatch) {
       return handleSubmitRoom(request, env, origin, submitMatch[1]);
@@ -865,7 +1101,8 @@ export default {
 
     const roomMatch = url.pathname.match(/^\/api\/rooms\/([^/]+)$/);
     if (request.method === 'GET' && roomMatch) {
-      return handleGetRoom(request, env, origin, roomMatch[1]);
+      const viewerId = url.searchParams.get('viewerId') || '';
+      return handleGetRoom(request, env, origin, roomMatch[1], viewerId);
     }
 
     if (request.method === 'POST' && url.pathname === '/webhook') {

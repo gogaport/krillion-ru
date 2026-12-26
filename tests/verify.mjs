@@ -481,3 +481,169 @@ test('index.html: contains all required modal & feature hooks for Archive Calend
     assert.ok(html.includes(`id="${id}"`), `index.html missing id="${id}"`);
   }
 });
+
+test('worker.js: live presence, playing round progress, non-downgrade, and anti-spoiler answer visibility', async () => {
+  const kv = new MockKV();
+  const env = { ROOMS_KV: kv };
+  const DATA = loadDataModule();
+  const qIds = DATA.THEMES[0].promptIds.slice(0, 7);
+
+  // 1. Creator creates room with creatorPlayerId -> immediately visible in lobby
+  const createRes = await worker.fetch(
+    makeReq('POST', '/api/rooms', {
+      ip: '10.10.0.1',
+      body: {
+        mode: 'random',
+        questionIds: qIds,
+        creatorName: 'Гога',
+        creatorBuddy: 'krillion',
+        creatorPlayerId: 'player_host_01',
+      },
+    }),
+    env
+  );
+  assert.equal(createRes.status, 201);
+  const { code, room: createdRoom } = await createRes.json();
+  assert.equal(createdRoom.players.length, 1);
+  assert.equal(createdRoom.players[0].playerId, 'player_host_01');
+  assert.equal(createdRoom.players[0].status, 'lobby');
+  assert.equal(createdRoom.viewerFinished, false);
+
+  // 2. Friend joins via link/code -> calls /presence (status: lobby) -> visible immediately to host
+  const joinRes = await worker.fetch(
+    makeReq('POST', `/api/rooms/${code}/presence`, {
+      ip: '10.10.0.2',
+      body: {
+        playerId: 'player_guest_02',
+        name: 'Васян',
+        buddyId: 'cosmic-krill',
+        status: 'lobby',
+      },
+    }),
+    env
+  );
+  assert.equal(joinRes.status, 200);
+  const joinJson = await joinRes.json();
+  assert.equal(joinJson.room.players.length, 2);
+  assert.equal(joinJson.room.players.find((p) => p.playerId === 'player_guest_02').status, 'lobby');
+
+  // 3. Friend enters game on round 3 (2 answered -> 5 remaining)
+  const progRes = await worker.fetch(
+    makeReq('POST', `/api/rooms/${code}/presence`, {
+      ip: '10.10.0.2',
+      body: {
+        playerId: 'player_guest_02',
+        name: 'Васян',
+        buddyId: 'cosmic-krill',
+        status: 'playing',
+        currentRound: 3,
+        answeredCount: 2,
+      },
+    }),
+    env
+  );
+  assert.equal(progRes.status, 200);
+  const progJson = await progRes.json();
+  const guestPlaying = progJson.room.players.find((p) => p.playerId === 'player_guest_02');
+  assert.equal(guestPlaying.status, 'playing');
+  assert.equal(guestPlaying.currentRound, 3);
+  assert.equal(guestPlaying.answeredCount, 2);
+  // Playing player sorts before lobby player
+  assert.equal(progJson.room.players[0].playerId, 'player_guest_02');
+  assert.equal(progJson.room.players[1].playerId, 'player_host_01');
+
+  // 4. Host finishes first with rounds
+  const hostSubmit = await worker.fetch(
+    makeReq('POST', `/api/rooms/${code}/submit`, {
+      ip: '10.10.0.1',
+      body: {
+        playerId: 'player_host_01',
+        name: 'Гога',
+        buddyId: 'krillion',
+        score: 520,
+        depth: 5200,
+        rounds: [
+          { promptId: qIds[0], answer: 'Редкий ответ Гоги', tier: 'rare', pts: 80, depth: 800 },
+          { promptId: qIds[1], answer: 'Криллион Гоги', tier: 'krillion', pts: 100, depth: 1000 },
+        ],
+      },
+    }),
+    env
+  );
+  assert.equal(hostSubmit.status, 200);
+  const hostSubmitJson = await hostSubmit.json();
+  // Finished sorts before playing; host sees guest is still on round 3 with 2 answered
+  assert.equal(hostSubmitJson.room.players[0].playerId, 'player_host_01');
+  assert.equal(hostSubmitJson.room.players[0].status, 'finished');
+  assert.equal(hostSubmitJson.room.players[1].playerId, 'player_guest_02');
+  assert.equal(hostSubmitJson.room.players[1].status, 'playing');
+  assert.equal(hostSubmitJson.room.players[1].answeredCount, 2);
+
+  // 5. Anti-spoiler: guest is still playing -> GET with viewerId=guest MUST NOT expose host's rounds
+  const guestPeek = await worker.fetch(
+    makeReq('GET', `/api/rooms/${code}?viewerId=player_guest_02`, { ip: '10.10.0.2' }),
+    env
+  );
+  assert.equal(guestPeek.status, 200);
+  const guestPeekJson = await guestPeek.json();
+  assert.equal(guestPeekJson.room.viewerFinished, false);
+  const hostSeenByGuest = guestPeekJson.room.players.find((p) => p.playerId === 'player_host_01');
+  assert.equal(hostSeenByGuest.rounds, undefined);
+
+  // 6. Reopening lobby as finished host MUST NOT downgrade host's finished status or erase rounds
+  const hostReopen = await worker.fetch(
+    makeReq('POST', `/api/rooms/${code}/presence`, {
+      ip: '10.10.0.1',
+      body: {
+        playerId: 'player_host_01',
+        name: 'Гога',
+        buddyId: 'krillion',
+        status: 'lobby',
+      },
+    }),
+    env
+  );
+  assert.equal(hostReopen.status, 200);
+  const hostAfterReopen = (await hostReopen.json()).room.players.find((p) => p.playerId === 'player_host_01');
+  assert.equal(hostAfterReopen.status, 'finished');
+  assert.equal(hostAfterReopen.score, 520);
+  assert.equal(hostAfterReopen.rounds.length, 2);
+
+  // 7. Guest finishes -> now BOTH players can inspect each other's answers!
+  const guestSubmit = await worker.fetch(
+    makeReq('POST', `/api/rooms/${code}/submit`, {
+      ip: '10.10.0.2',
+      body: {
+        playerId: 'player_guest_02',
+        name: 'Васян',
+        buddyId: 'cosmic-krill',
+        score: 590,
+        depth: 5900,
+        rounds: [
+          { promptId: qIds[0], answer: 'Ответ Васяна', tier: 'deepcut', pts: 90, depth: 900 },
+          { promptId: qIds[1], answer: 'Второй Васяна', tier: 'rare', pts: 80, depth: 800 },
+        ],
+      },
+    }),
+    env
+  );
+  assert.equal(guestSubmit.status, 200);
+  const guestSubmitJson = await guestSubmit.json();
+  assert.equal(guestSubmitJson.room.viewerFinished, true);
+  // Guest (590) ranks #1 ahead of Host (520), and sees Host's answers
+  assert.equal(guestSubmitJson.room.players[0].playerId, 'player_guest_02');
+  assert.equal(guestSubmitJson.room.players[1].playerId, 'player_host_01');
+  assert.equal(guestSubmitJson.room.players[1].rounds[0].answer, 'Редкий ответ Гоги');
+
+  // Host refreshes room -> sees Guest's answers too
+  const hostRefresh = await worker.fetch(
+    makeReq('GET', `/api/rooms/${code}?viewerId=player_host_01`, { ip: '10.10.0.1' }),
+    env
+  );
+  assert.equal(hostRefresh.status, 200);
+  const hostRefreshJson = await hostRefresh.json();
+  assert.equal(hostRefreshJson.room.viewerFinished, true);
+  assert.equal(hostRefreshJson.room.players[0].rounds[0].answer, 'Ответ Васяна');
+  assert.equal(hostRefreshJson.room.players[1].rounds[0].answer, 'Редкий ответ Гоги');
+});
+

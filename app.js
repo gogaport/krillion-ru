@@ -2588,6 +2588,16 @@
 
     updateHud();
 
+    if (session.mode === 'duel' && session.duelRoom) {
+      reportDuelPresence(
+        session.duelRoom.code,
+        'playing',
+        session.roundIndex + 1,
+        session.results.length,
+        { render: false }
+      );
+    }
+
     const modeBadge = getActiveModeHudBadge();
     const roundTheme = session.mode === 'daily' && DATA.getDiveTheme
       ? DATA.getDiveTheme(session.diveNumber)
@@ -3035,6 +3045,15 @@
     roundLayerEl.appendChild(banner);
 
     const isLastDaily = session.mode !== 'endless' && session.roundIndex === 6;
+    if (session.mode === 'duel' && session.duelRoom && !isLastDaily) {
+      reportDuelPresence(
+        session.duelRoom.code,
+        'playing',
+        Math.min(7, session.roundIndex + 2),
+        session.results.length,
+        { render: false }
+      );
+    }
     nextBtn.textContent = isLastDaily ? 'ВСПЛЫТЬ ▲' : `К ВОПРОСУ ${session.roundIndex + 2} →`;
     nextSurfaceBtn.hidden = session.mode !== 'endless';
     nextWrapEl.classList.add('visible');
@@ -3431,7 +3450,7 @@
             </div>
           </div>
           <p id="done-duel-status" class="ds-bug-status" role="status" aria-live="polite" hidden></p>
-          <div id="done-duel-leaderboard" class="ds-duel-lb-list">${renderDuelLeaderboardHtml(duelRoom.players || [])}</div>
+          <div id="done-duel-leaderboard" class="ds-duel-lb-list">${renderDuelLeaderboardHtml(duelRoom)}</div>
         </div>
       </div>
     ` : '';
@@ -4840,10 +4859,11 @@
 
   // ---------------- Online Private Duels / Rooms ----------------
   const ROOMS_API_BASE = FEEDBACK_ENDPOINT.replace(/\/feedback\/?$/, '/api/rooms');
-  const DUEL_POLL_MS = 5000;
+  const DUEL_POLL_MS = 3500;
   let activeDuelRoom = null;
   let duelPollTimer = null;
   let activeDuelTab = 'create';
+  const expandedDuelPlayerIds = new Set();
 
   function getDuelShareUrl(code) {
     return `https://krillion-ru.online/?room=${encodeURIComponent(code)}`;
@@ -4858,6 +4878,17 @@
     }
     if (room.themeTitle) return room.themeTitle;
     return '🎲 Случайные 7 вопросов';
+  }
+
+  function getPromptTitleById(promptId) {
+    const p = (DATA.PROMPTS || []).find((item) => item.id === promptId);
+    return p ? p.text : String(promptId || '');
+  }
+
+  function getDuelPlayerStatus(p) {
+    if (!p || typeof p !== 'object') return 'finished';
+    if (p.status === 'lobby' || p.status === 'playing' || p.status === 'finished') return p.status;
+    return Number(p.finishedAt) > 0 ? 'finished' : 'lobby';
   }
 
   function formatDuelError(status, data) {
@@ -4898,30 +4929,187 @@
     el.hidden = false;
   }
 
-  function renderDuelLeaderboardHtml(players) {
-    const list = Array.isArray(players) ? players : [];
-    if (!list.length) {
-      return '<div class="ds-duel-lb-empty">Пока никто не завершил погружение. Станьте первым!</div>';
+  function renderDuelAnswerPill(roundRec) {
+    if (!roundRec) {
+      return '<span class="ds-duel-ans-miss">— нет ответа</span>';
     }
-    const medals = ['🥇', '🥈', '🥉'];
-    return list.map((p, idx) => {
-      const isMe = p.playerId === appState.playerId;
-      const buddy = DATA.BUDDIES.find((b) => b.id === p.buddyId) || DATA.BUDDIES[0];
-      const rankLabel = idx < 3 ? medals[idx] : `#${idx + 1}`;
+    const tierObj = (DATA.TIERS && DATA.TIERS[roundRec.tier]) || (DATA.TIERS && DATA.TIERS.miss) || { color: '#7d93b8', name: '' };
+    const ansText = roundRec.answer ? escapeHtml(roundRec.answer) : 'не дан';
+    const pts = Number(roundRec.pts) || 0;
+    const isMiss = !roundRec.answer || roundRec.tier === 'miss';
+    return `
+      <span class="ds-duel-ans-val${isMiss ? ' miss' : ''}" style="--tc:${tierObj.color};">
+        <i class="ds-duel-ans-dot" style="background:${tierObj.color};"></i>
+        <span class="ds-duel-ans-text">${ansText}</span>
+        <span class="ds-duel-ans-pts">${pts > 0 ? `+${pts}` : '0'}</span>
+      </span>
+    `;
+  }
+
+  function renderDuelPlayerAnswersHtml(room, targetPlayer, selfPlayer) {
+    const qIds = Array.isArray(room && room.questionIds) ? room.questionIds : [];
+    const targetRounds = Array.isArray(targetPlayer && targetPlayer.rounds) ? targetPlayer.rounds : [];
+    const selfRounds = Array.isArray(selfPlayer && selfPlayer.rounds) ? selfPlayer.rounds : [];
+    const isSelf = Boolean(selfPlayer && targetPlayer.playerId === selfPlayer.playerId);
+    const showCompare = !isSelf && selfRounds.length > 0;
+
+    const targetByQ = new Map();
+    targetRounds.forEach((r) => {
+      if (r && r.promptId) targetByQ.set(r.promptId, r);
+    });
+    const selfByQ = new Map();
+    selfRounds.forEach((r) => {
+      if (r && r.promptId) selfByQ.set(r.promptId, r);
+    });
+
+    const orderedIds = qIds.length ? qIds : targetRounds.map((r) => r.promptId);
+    if (!orderedIds.length) {
+      return '<div class="ds-duel-ans-empty">Ответы не сохранились для этого погружения.</div>';
+    }
+
+    const rowsHtml = orderedIds.map((qid, i) => {
+      const oppR = targetByQ.get(qid) || targetRounds[i] || null;
+      const myR = showCompare ? (selfByQ.get(qid) || selfRounds[i] || null) : null;
+      const oppPts = oppR ? (Number(oppR.pts) || 0) : 0;
+      const myPts = myR ? (Number(myR.pts) || 0) : 0;
+      const oppWin = showCompare && oppPts > myPts;
+      const myWin = showCompare && myPts > oppPts;
+
       return `
-        <div class="ds-duel-lb-row${isMe ? ' me' : ''}${idx === 0 ? ' rank-1' : ''}">
-          <span class="ds-duel-lb-rank">${rankLabel}</span>
-          <img class="ds-duel-lb-buddy" src="${buddy.sprite}" alt="">
-          <div class="ds-duel-lb-info">
-            <div class="ds-duel-lb-name">${escapeHtml(p.name || 'Игрок')}${isMe ? '<span class="ds-duel-lb-me-tag">ВЫ</span>' : ''}</div>
-          </div>
-          <div class="ds-duel-lb-metrics">
-            <div class="ds-duel-lb-depth">-${RU_NUM_FMT.format(Number(p.depth) || 0)}м</div>
-            <div class="ds-duel-lb-score">${Number(p.score) || 0} очк</div>
+        <div class="ds-duel-ans-item">
+          <div class="ds-duel-ans-q"><span class="ds-duel-ans-num">${i + 1}.</span> ${escapeHtml(getPromptTitleById(qid))}</div>
+          <div class="ds-duel-ans-grid${showCompare ? ' compare' : ''}">
+            <div class="ds-duel-ans-col${oppWin ? ' win' : ''}">
+              <span class="ds-duel-ans-who">${escapeHtml(targetPlayer.name || 'Игрок')}${oppWin ? ' ★' : ''}</span>
+              ${renderDuelAnswerPill(oppR)}
+            </div>
+            ${showCompare ? `
+              <div class="ds-duel-ans-col me${myWin ? ' win' : ''}">
+                <span class="ds-duel-ans-who">Вы${myWin ? ' ★' : ''}</span>
+                ${renderDuelAnswerPill(myR)}
+              </div>
+            ` : ''}
           </div>
         </div>
       `;
     }).join('');
+
+    return `<div class="ds-duel-ans-panel">${rowsHtml}</div>`;
+  }
+
+  function renderDuelLeaderboardHtml(roomOrPlayers) {
+    const room = Array.isArray(roomOrPlayers) ? { players: roomOrPlayers, questionIds: [] } : (roomOrPlayers || { players: [], questionIds: [] });
+    const list = Array.isArray(room.players) ? room.players : [];
+    if (!list.length) {
+      return '<div class="ds-duel-lb-empty">Пока никто не зашёл в комнату. Отправьте ссылку друзьям!</div>';
+    }
+
+    const totalRounds = (Array.isArray(room.questionIds) && room.questionIds.length) || 7;
+    const selfEntry = list.find((p) => p && p.playerId === appState.playerId) || null;
+    const selfFinished = Boolean(
+      room.viewerFinished || (selfEntry && getDuelPlayerStatus(selfEntry) === 'finished')
+    );
+
+    const playingPlayers = list.filter((p) => getDuelPlayerStatus(p) === 'playing');
+    const lobbyPlayers = list.filter((p) => getDuelPlayerStatus(p) === 'lobby');
+    const finishedPlayers = list.filter((p) => getDuelPlayerStatus(p) === 'finished');
+
+    let summaryBanner = '';
+    if (selfFinished && playingPlayers.length > 0) {
+      summaryBanner = `<div class="ds-duel-lb-banner live"><span class="ds-duel-pulse"></span><span>Сейчас в игре: ${playingPlayers.length} · обновляется автоматически</span></div>`;
+    } else if (selfFinished && finishedPlayers.length > 1 && playingPlayers.length === 0) {
+      summaryBanner = '<div class="ds-duel-lb-banner done">✓ Все завершили — нажмите «Ответы» у соперника, чтобы сравнить варианты</div>';
+    } else if (!selfFinished && finishedPlayers.length > 0) {
+      summaryBanner = '<div class="ds-duel-lb-banner hint">🔒 Ответы соперников откроются после вашего погружения</div>';
+    }
+
+    const medals = ['🥇', '🥈', '🥉'];
+    let finishedRank = 0;
+
+    const rowsHtml = list.map((p) => {
+      const isMe = p.playerId === appState.playerId;
+      const buddy = DATA.BUDDIES.find((b) => b.id === p.buddyId) || DATA.BUDDIES[0];
+      const status = getDuelPlayerStatus(p);
+
+      if (status === 'finished') {
+        const idx = finishedRank++;
+        const rankLabel = idx < 3 ? medals[idx] : `#${idx + 1}`;
+        const hasRounds = Array.isArray(p.rounds) && p.rounds.length > 0;
+        const canViewAnswers = hasRounds && (selfFinished || isMe);
+        const isExpanded = canViewAnswers && expandedDuelPlayerIds.has(p.playerId);
+
+        return `
+          <div class="ds-duel-lb-entry${isExpanded ? ' expanded' : ''}">
+            <div class="ds-duel-lb-row${isMe ? ' me' : ''}${idx === 0 ? ' rank-1' : ''}">
+              <span class="ds-duel-lb-rank">${rankLabel}</span>
+              <img class="ds-duel-lb-buddy" src="${buddy.sprite}" alt="">
+              <div class="ds-duel-lb-info">
+                <div class="ds-duel-lb-name">${escapeHtml(p.name || 'Игрок')}${isMe ? '<span class="ds-duel-lb-me-tag">ВЫ</span>' : ''}</div>
+                <div class="ds-duel-lb-sub finished">Финиш · ${totalRounds}/${totalRounds}</div>
+              </div>
+              <div class="ds-duel-lb-right">
+                <div class="ds-duel-lb-metrics">
+                  <div class="ds-duel-lb-depth">-${RU_NUM_FMT.format(Number(p.depth) || 0)}м</div>
+                  <div class="ds-duel-lb-score">${Number(p.score) || 0} очк</div>
+                </div>
+                ${canViewAnswers ? `
+                  <button
+                    type="button"
+                    class="ds-duel-ans-btn${isExpanded ? ' active' : ''}"
+                    data-duel-toggle-answers="${escapeHtml(p.playerId)}"
+                    aria-expanded="${isExpanded ? 'true' : 'false'}"
+                  >${isExpanded ? 'Скрыть ▴' : 'Ответы ▾'}</button>
+                ` : ''}
+              </div>
+            </div>
+            ${isExpanded ? renderDuelPlayerAnswersHtml(room, p, selfEntry) : ''}
+          </div>
+        `;
+      }
+
+      if (status === 'playing') {
+        const pTotal = Number(p.totalRounds) || totalRounds;
+        const answered = Math.max(0, Math.min(pTotal, Number(p.answeredCount) || 0));
+        const remaining = Math.max(1, pTotal - answered);
+        const curRound = Math.max(1, Math.min(pTotal, Number(p.currentRound) || (answered + 1)));
+        const remWord = pluralRu(remaining, 'вопрос', 'вопроса', 'вопросов');
+        const remVerb = remaining === 1 ? 'остался' : 'осталось';
+
+        return `
+          <div class="ds-duel-lb-entry">
+            <div class="ds-duel-lb-row playing${isMe ? ' me' : ''}">
+              <span class="ds-duel-lb-rank"><span class="ds-duel-pulse"></span></span>
+              <img class="ds-duel-lb-buddy" src="${buddy.sprite}" alt="">
+              <div class="ds-duel-lb-info">
+                <div class="ds-duel-lb-name">${escapeHtml(p.name || 'Игрок')}${isMe ? '<span class="ds-duel-lb-me-tag">ВЫ</span>' : ''}</div>
+                <div class="ds-duel-lb-sub playing">В игре · вопрос ${curRound}/${pTotal} · ${remVerb} ${remaining} ${remWord}</div>
+              </div>
+              <div class="ds-duel-lb-right">
+                <span class="ds-duel-state-pill playing">В ИГРЕ</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="ds-duel-lb-entry">
+          <div class="ds-duel-lb-row lobby${isMe ? ' me' : ''}">
+            <span class="ds-duel-lb-rank">⏳</span>
+            <img class="ds-duel-lb-buddy" src="${buddy.sprite}" alt="">
+            <div class="ds-duel-lb-info">
+              <div class="ds-duel-lb-name">${escapeHtml(p.name || 'Гость')}${isMe ? '<span class="ds-duel-lb-me-tag">ВЫ</span>' : ''}</div>
+              <div class="ds-duel-lb-sub lobby">Зашёл в комнату · ждёт старта</div>
+            </div>
+            <div class="ds-duel-lb-right">
+              <span class="ds-duel-state-pill lobby">В ЛОББИ</span>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    return summaryBanner + rowsHtml;
   }
 
   function populateDuelPackSelect() {
@@ -4980,17 +5168,22 @@
 
       if (codeEl) codeEl.textContent = room.code;
       if (packEl) packEl.textContent = getDuelPackLabel(room);
-      const count = Array.isArray(room.players) ? room.players.length : 0;
+      const players = Array.isArray(room.players) ? room.players : [];
+      const count = players.length;
+      const inGameCount = players.filter((p) => getDuelPlayerStatus(p) === 'playing').length;
       if (metaEl) {
-        metaEl.textContent = `${count} ${pluralRu(count, 'участник', 'участника', 'участников')}`;
+        metaEl.textContent = inGameCount > 0
+          ? `${count} ${pluralRu(count, 'участник', 'участника', 'участников')} · в игре: ${inGameCount}`
+          : `${count} ${pluralRu(count, 'участник', 'участника', 'участников')}`;
       }
       if (linkEl) linkEl.value = getDuelShareUrl(room.code);
-      const lbHtml = renderDuelLeaderboardHtml(room.players || []);
+      const lbHtml = renderDuelLeaderboardHtml(room);
       if (lbEl) lbEl.innerHTML = lbHtml;
 
-      const alreadySubmitted = (room.players || []).some((p) => p.playerId === appState.playerId);
+      const myEntry = players.find((p) => p && p.playerId === appState.playerId);
+      const alreadyFinished = Boolean(myEntry && getDuelPlayerStatus(myEntry) === 'finished');
       if (startBtn) {
-        startBtn.textContent = alreadySubmitted ? '▼ СЫГРАТЬ ЕЩЁ РАЗ ▼' : '▼ НАЧАТЬ ПОГРУЖЕНИЕ ▼';
+        startBtn.textContent = alreadyFinished ? '▼ СЫГРАТЬ ЕЩЁ РАЗ ▼' : '▼ НАЧАТЬ ПОГРУЖЕНИЕ ▼';
       }
 
       if (session.mode === 'duel' && session.duelRoom && session.duelRoom.code === room.code) {
@@ -5024,10 +5217,45 @@
     }, DUEL_POLL_MS);
   }
 
+  async function reportDuelPresence(code, status, currentRound = 0, answeredCount = 0, opts = {}) {
+    if (!code || !appState.playerId) return null;
+    try {
+      const resp = await fetch(`${ROOMS_API_BASE}/${encodeURIComponent(code)}/presence`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          playerId: appState.playerId,
+          name: appState.playerName || 'Гость',
+          buddyId: appState.buddyId || 'krillion',
+          status,
+          currentRound,
+          answeredCount
+        })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.ok && data.room) {
+        if (!activeDuelRoom || activeDuelRoom.code === code) {
+          activeDuelRoom = data.room;
+        }
+        if (session.mode === 'duel' && session.duelRoom && session.duelRoom.code === code) {
+          session.duelRoom = data.room;
+        }
+        if (opts.render !== false) {
+          renderActiveDuelRoomViews();
+        }
+        return data.room;
+      }
+    } catch (_) {
+      // Presence updates are best-effort and must never interrupt gameplay.
+    }
+    return null;
+  }
+
   async function refreshActiveDuelRoom(code, showErrors) {
     if (!code) return null;
     try {
-      const resp = await fetch(`${ROOMS_API_BASE}/${encodeURIComponent(code)}`);
+      const q = appState.playerId ? `?viewerId=${encodeURIComponent(appState.playerId)}` : '';
+      const resp = await fetch(`${ROOMS_API_BASE}/${encodeURIComponent(code)}${q}`);
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data.ok || !data.room) {
         if (showErrors) {
@@ -5107,17 +5335,21 @@
     }
 
     try {
-      const resp = await fetch(`${ROOMS_API_BASE}/${encodeURIComponent(code)}`);
+      const q = appState.playerId ? `?viewerId=${encodeURIComponent(appState.playerId)}` : '';
+      const resp = await fetch(`${ROOMS_API_BASE}/${encodeURIComponent(code)}${q}`);
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data.ok || !data.room) {
         setDuelStatus('duel-join-status', formatDuelError(resp.status, data), 'err');
         return false;
       }
       activeDuelRoom = data.room;
+      expandedDuelPlayerIds.clear();
       setDuelStatus('duel-join-status', '', '');
       setDuelStatus('duel-room-status', '', '');
       renderActiveDuelRoomViews();
       setDuelTab('room');
+      // Immediately register presence in the room so the host & other players see us join!
+      reportDuelPresence(code, 'lobby', 0, 0, { render: true });
       if (opts.fromUrl && !appState.playerName) {
         const nickInp = document.getElementById('duel-room-nick-input');
         if (nickInp) setTimeout(() => nickInp.focus(), 80);
@@ -5172,6 +5404,32 @@
       session.duelSubmitted = false;
       setDuelStatus('done-duel-status', 'Ошибка сети при сохранении результата. Нажмите «Обновить» позже.', 'err');
     }
+  }
+
+  // Delegated click handler for expanding/collapsing round-by-round opponent answers
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-duel-toggle-answers]');
+    if (!btn) return;
+    const pid = btn.getAttribute('data-duel-toggle-answers');
+    if (!pid) return;
+    sfx.click();
+    if (expandedDuelPlayerIds.has(pid)) {
+      expandedDuelPlayerIds.delete(pid);
+    } else {
+      expandedDuelPlayerIds.add(pid);
+    }
+    renderActiveDuelRoomViews();
+  });
+
+  // Sync updated nickname to the active room lobby immediately
+  const duelRoomNickInput = document.getElementById('duel-room-nick-input');
+  if (duelRoomNickInput) {
+    duelRoomNickInput.addEventListener('change', () => {
+      const nick = savePlayerName(duelRoomNickInput.value);
+      if (nick && activeDuelRoom) {
+        reportDuelPresence(activeDuelRoom.code, 'lobby', 0, 0, { render: true });
+      }
+    });
   }
 
   // Duel modal event listeners
@@ -5232,7 +5490,8 @@
             themeTitle,
             questionIds,
             creatorName: nick,
-            creatorBuddy: appState.buddyId || 'krillion'
+            creatorBuddy: appState.buddyId || 'krillion',
+            creatorPlayerId: appState.playerId
           })
         });
         const data = await resp.json().catch(() => ({}));
@@ -5241,6 +5500,7 @@
           return;
         }
         activeDuelRoom = data.room;
+        expandedDuelPlayerIds.clear();
         renderActiveDuelRoomViews();
         setDuelTab('room');
         setDuelStatus('duel-room-status', 'Комната создана! Скопируйте ссылку и отправьте друзьям.', 'ok');
