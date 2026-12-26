@@ -4865,8 +4865,11 @@
     if (status === 503 || code === 'rooms_kv_not_configured') {
       return 'Онлайн-комнаты пока не активированы на сервере (нужно подключить ROOMS_KV в Cloudflare Worker — см. bot/README.md).';
     }
-    if (status === 404 || code === 'room_not_found') {
+    if (code === 'room_not_found') {
       return 'Комната с таким кодом не найдена или её срок хранения (7 дней) истёк.';
+    }
+    if (status === 404) {
+      return 'Эндпоинт комнат не найден — нужно обновить код Cloudflare Worker (bot/worker.js) и подключить ROOMS_KV.';
     }
     if (status === 409 || code === 'room_full') {
       return 'В комнате достигнут максимум участников (50 игроков).';
