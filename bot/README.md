@@ -61,12 +61,45 @@ curl -X POST "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
 cd bot
 npx wrangler login
 npx wrangler kv namespace create REPORTS_KV
-# вставьте полученный id в bot/wrangler.toml
+npx wrangler kv namespace create ROOMS_KV
+# вставьте полученные id в bot/wrangler.toml (блоки [[kv_namespaces]] для REPORTS_KV и ROOMS_KV)
 npx wrangler secret put BOT_TOKEN
 npx wrangler secret put ADMIN_CHAT_ID
 npx wrangler secret put WEBHOOK_SECRET
 npx wrangler deploy
 ```
+
+---
+
+### Шаг 5. Включите онлайн-дуэли и приватные комнаты (`ROOMS_KV`)
+
+Приватные комнаты (`/api/rooms`, `/api/rooms/:code`, `/api/rooms/:code/submit`) хранятся в отдельном KV-неймспейсе `ROOMS_KV` с TTL **7 дней** (до 50 участников в комнате).
+
+**Через CLI (`wrangler`):**
+1. Создайте KV namespace из папки `bot`:
+   ```bash
+   cd bot
+   npx wrangler kv namespace create ROOMS_KV
+   ```
+2. Скопируйте выданный `id` и раскомментируйте блок в `bot/wrangler.toml`:
+   ```toml
+   [[kv_namespaces]]
+   binding = "ROOMS_KV"
+   id = "<ваш_id_из_команды_выше>"
+   ```
+3. Задеплойте воркер:
+   ```bash
+   npx wrangler deploy
+   ```
+
+**Или через Cloudflare Dashboard:**
+1. Откройте **Storage & Databases → Workers KV → Create a namespace**, назовите его `krillion-rooms` и нажмите **Add**.
+2. Перейдите в воркер `krillion-feedback-bot` → **Settings → Bindings → Add → KV namespace**:
+   - **Variable name:** `ROOMS_KV` *(строго так!)*
+   - **KV namespace:** выберите `krillion-rooms`
+3. Нажмите **Save / Deploy**.
+
+*(Если `ROOMS_KV` ещё не подключено, API комнат вернёт `503 {"ok":false,"error":"rooms_kv_not_configured"}`, а интерфейс сайта корректно сообщит об этом без поломки остальных режимов.)*
 
 ---
 
@@ -78,6 +111,7 @@ npx wrangler deploy
 5. Обращения и ответы хранятся в KV **90 дней**.
 
 ## Проверка работы
-- Откройте `https://<ваш-воркер>.workers.dev/health` — должно вернуть `{"ok":true,"service":"krillion-feedback-bot","kv":true}`.
-- Напишите боту в Telegram команду `/status` — он подтвердит, что webhook и `REPORTS_KV` работают.
+- Откройте `https://<ваш-воркер>.workers.dev/health` — должно вернуть `{"ok":true,"service":"krillion-feedback-bot","kv":true,"roomsKv":true}`.
+- Напишите боту в Telegram команду `/status` — он подтвердит, что webhook, `REPORTS_KV` и `ROOMS_KV` работают.
 - Отправьте тестовый репорт с сайта, ответьте на него в Telegram через Reply, затем обновите страницу сайта — появится уведомление с вашим ответом.
+- Откройте на сайте **Дуэль / Комнаты**, создайте комнату, откройте её по ссылке `https://krillion-ru.online/?room=КОД` в другом окне и проверьте таблицу лидеров.

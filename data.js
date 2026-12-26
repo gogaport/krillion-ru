@@ -2142,7 +2142,8 @@
     pumpPreloadQueue();
   }
 
-  const EPOCH_UTC = Date.UTC(2026, 10, 6);
+  const EPOCH_DATE = { year: 2026, month: 10, day: 6 }; // 06.11.2026 (0-indexed month)
+  const EPOCH_UTC = Date.UTC(EPOCH_DATE.year, EPOCH_DATE.month, EPOCH_DATE.day);
 
   function getTodayDiveNumber() {
     const now = new Date();
@@ -2151,9 +2152,45 @@
     return Math.max(1, diffDays + 1);
   }
 
+  function getDiveDateParts(diveNumber) {
+    const n = Math.max(1, Math.floor(Number(diveNumber) || 1));
+    const d = new Date(EPOCH_UTC + (n - 1) * 86400000);
+    return {
+      year: d.getUTCFullYear(),
+      month: d.getUTCMonth(),
+      day: d.getUTCDate()
+    };
+  }
+
+  function getDiveDateIso(diveNumber) {
+    const { year, month, day } = getDiveDateParts(diveNumber);
+    return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  }
+
   function getDiveDateLabel(diveNumber) {
-    const d = new Date(2026, 10, 6 + (diveNumber - 1));
-    return d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const { year, month, day } = getDiveDateParts(diveNumber);
+    return `${String(day).padStart(2, '0')}.${String(month + 1).padStart(2, '0')}.${year}`;
+  }
+
+  function getDiveNumberForDate(year, month, day) {
+    const utc = Date.UTC(year, month, day);
+    if (!Number.isFinite(utc) || utc < EPOCH_UTC) return null;
+    const diffDays = Math.round((utc - EPOCH_UTC) / 86400000);
+    return diffDays + 1;
+  }
+
+  function getDiveNumberForIsoDate(isoDate) {
+    if (typeof isoDate !== 'string') return null;
+    const m = isoDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    const year = Number(m[1]);
+    const month = Number(m[2]) - 1;
+    const day = Number(m[3]);
+    const check = new Date(Date.UTC(year, month, day));
+    if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month || check.getUTCDate() !== day) {
+      return null;
+    }
+    return getDiveNumberForDate(year, month, day);
   }
 
   function seededRandom(seed) {
@@ -2400,6 +2437,216 @@
     return getEpochDeck(epoch).slice(dayInEpoch * 7, dayInEpoch * 7 + 7);
   }
 
+  // Curated Themed Dives covering all 285 prompts (shuffled 7-question runs per theme)
+  const THEMES = [
+    {
+      id: 'cinema-tv',
+      title: 'Кино и ТВ',
+      short: 'Кино и ТВ',
+      icon: '🎬',
+      accent: '#fb7185',
+      desc: 'Фильмы, сериалы, мультфильмы, аниме, режиссёры, актёры и культовые герои',
+      promptIds: [
+        'talking-animal-movie', 'anime-title', 'anime-character', 'pixar-disney-char',
+        'harry-potter', 'lord-of-rings', 'star-wars', 'sci-fi-fantasy-movie',
+        'horror-movie', 'tv-series-hit', 'soviet-cartoon', 'soviet-comedy',
+        'film-director', 'movie-actor', 'animated-series', 'movie-villain',
+        'movie-genre', 'ru-cartoon-char', 'film-studio-award', 'cinema-term-role',
+        'movie-franchise', 'tv-series-char', 'tv-show-90s-2000s', 'nostalgia-cartoon-series-90s',
+        'tv-game-show', 'movie-quote-ru', 'masked-character', 'fictional-detective',
+        'superhero-team', 'comic-hero-villain', 'scifi-universe-ship'
+      ]
+    },
+    {
+      id: 'music',
+      title: 'Музыка и сцена',
+      short: 'Музыка',
+      icon: '🎵',
+      accent: '#f472b6',
+      desc: 'Группы, сольные артисты, альбомы, хиты, инструменты, жанры, танцы и саундтреки',
+      promptIds: [
+        'musical-instrument', 'music-genre', 'rock-pop-band', 'cis-music-artist',
+        'classical-composer', 'dance-style', 'music-term', 'famous-singer-solo',
+        'music-album-classic', 'soundtrack-composer-ost', 'concert-audio-gear', 'famous-song-title',
+        'music-fest-award', 'musical-note-chord'
+      ]
+    },
+    {
+      id: 'geography',
+      title: 'География и путешествия',
+      short: 'География',
+      icon: '🌍',
+      accent: '#4de3ff',
+      desc: 'Страны, столицы, города, реки, горы, острова, памятники, транспорт и дорога',
+      promptIds: [
+        'cities-suffix', 'europe-country', 'sea-or-ocean', 'vowel-country',
+        'russia-city-million', 'world-capital', 'island-world', 'world-river',
+        'mountain-range', 'moscow-spb-metro', 'building-landmark', 'world-lake-strait',
+        'us-state', 'africa-country', 'russia-region', 'asia-country',
+        'landlocked-country', 'americas-country', 'peninsula-cape', 'desert-plain',
+        'us-city', 'europe-noncapital', 'famous-volcano', 'famous-bridge',
+        'country-no-a', 'olympic-host-city', 'world-museum', 'russia-river',
+        'world-airport', 'famous-square', 'island-country', 'world-national-park',
+        'airport-plane-item', 'beach-item', 'camping-picnic-item', 'hotel-forgotten',
+        'transport-vehicle', 'ship-boat-type'
+      ]
+    },
+    {
+      id: 'history-science',
+      title: 'История и наука',
+      short: 'История и наука',
+      icon: '🔬',
+      accent: '#a78bfa',
+      desc: 'Учёные, правители, эпохи, космос, химия, физика, анатомия, математика и открытия',
+      promptIds: [
+        'chemical-element', 'space-object', 'scientist-inventor', 'historical-ruler',
+        'physical-unit', 'body-organ-bone', 'greek-letter-symbol', 'ancient-state',
+        'weapon-armor', 'geometric-shape', 'historic-event', 'constellation',
+        'philosopher', 'vitamin-hormone', 'rank-title', 'medical-specialty',
+        'space-mission-phenom', 'rock-mineral', 'chemical-compound', 'physics-law-particle',
+        'ancient-wonder-ruin', 'great-invention', 'historical-dynasty-order', 'explorer-traveler',
+        'math-term-theorem', 'biology-cell-term', 'castle-part', 'body-auto-action',
+        'human-eye-part', 'metal-alloy', 'prehistoric-epoch', 'human-sense-reflex',
+        'unit-of-time', 'school-subject', 'light-source'
+      ]
+    },
+    {
+      id: 'nature-animals',
+      title: 'Природа и живой мир',
+      short: 'Природа',
+      icon: '🌿',
+      accent: '#4ade80',
+      desc: 'Животные, птицы, морские обитатели, динозавры, растения, грибы, камни и погода',
+      promptIds: [
+        'animal-8plus', 'dog-breed', 'bird-name', 'tree-shrub',
+        'gemstone', 'mushroom-name', 'flower-plant', 'sea-creature',
+        'dinosaur-prehistoric', 'cat-breed', 'insect-bug', 'weather-phenomenon',
+        'snake-reptile', 'freshwater-fish', 'horse-breed', 'animal-nature-sound',
+        'venomous-toxic', 'primate-monkey', 'wild-cat-predator', 'farm-animal',
+        'cloud-type', 'plant-houseplant', 'dog-working-role'
+      ]
+    },
+    {
+      id: 'language-culture',
+      title: 'Язык и литература',
+      short: 'Язык и книги',
+      icon: '📚',
+      accent: '#60a5fa',
+      desc: 'Книги, писатели, словесные загадки, мифы, языки мира, искусство и традиции',
+      promptIds: [
+        'russian-literature', 'mythology-greek-norse', 'fairy-tale-folk', 'rare-letter-start',
+        'word-double-letter', 'word-4-letters', 'one-syllable-noun', 'world-literature',
+        'painter-artist', 'world-language', 'word-same-edge', 'art-arch-style',
+        'myth-egypt-slavic', 'superstition-omen', 'literary-term', 'symbol-key',
+        'religion-belief', 'palindrome-word', 'fantasy-creature-race', 'superpower-ability',
+        'fictional-weapon', 'foreign-greeting-phrase', 'national-costume-item', 'world-folk-festival',
+        'proverb-idiom-ru', 'famous-author', 'grammar-ru-term', 'holiday-tradition',
+        'tarot-card', 'book-bestseller-ru', 'word-starts-ends-vowel', 'word-no-e-a',
+        'color-in-name', 'color-shade'
+      ]
+    },
+    {
+      id: 'games-tech',
+      title: 'Видеоигры и IT',
+      short: 'Игры и IT',
+      icon: '🎮',
+      accent: '#34d399',
+      desc: 'Игры, консоли, персонажи, Dota/CS/Minecraft/GTA, языки программирования, гаджеты и интернет',
+      promptIds: [
+        'open-world-game', 'programming-lang', 'moba-hero-shooter', 'indie-game',
+        'retro-console-game', 'minecraft-mob-item', 'pokemon-creature', 'tech-brand',
+        'social-app-site', 'video-game-char', 'electronic-gadget', 'game-genre',
+        'game-console', 'game-studio', 'file-extension', 'cs-term-map',
+        'internet-meme', 'witcher-skyrim', 'it-network-term', 'gamer-internet-slang',
+        'gta-rdr-entity', 'rpg-tabletop-term', 'crypto-tech-company', 'retro-gadget-90s',
+        'old-internet-2000s', 'web-browser', 'operating-system', 'computer-component',
+        'dota-lol-hero'
+      ]
+    },
+    {
+      id: 'sport-games',
+      title: 'Спорт и игры',
+      short: 'Спорт и игры',
+      icon: '🏅',
+      accent: '#a3e635',
+      desc: 'Виды спорта, клубы, легендарные атлеты, шахматы, настольные и карточные игры, хобби',
+      promptIds: [
+        'board-game', 'sport-no-ball', 'martial-art', 'childhood-toy-game',
+        'sports-gear', 'football-club', 'ball-sport', 'hockey-nba-f1-team',
+        'workout-exercise', 'hobby-activity', 'famous-athlete', 'board-sport',
+        'card-game', 'chess-term', 'knot-type'
+      ]
+    },
+    {
+      id: 'food-drinks',
+      title: 'Еда и напитки',
+      short: 'Еда и напитки',
+      icon: '🍜',
+      accent: '#ffb347',
+      desc: 'Блюда мира, сыры, супы, десерты, специи, фрукты, кофе, чай, коктейли и кулинария',
+      promptIds: [
+        'food-ends-o', 'white-inside', 'cheese-type', 'pasta-shape',
+        'berry-fruit', 'spice-herb', 'soup-dish', 'dessert-sweet',
+        'sauce-condiment', 'cocktail-drink', 'bread-pastry', 'nut-seed',
+        'famous-salad', 'meat-charcuterie', 'vegetable-green', 'tropical-fruit',
+        'fastfood-chain', 'grain-porridge', 'asian-dish', 'tea-infusion',
+        'caucasus-oriental-dish', 'alcohol-style', 'pizza-topping', 'cooking-method',
+        'breakfast-egg-dish', 'food-drink-brand', 'nostalgia-snack-90s', 'coffee-drink',
+        'milk-dairy', 'ice-cream-flavor', 'kitchen-spice-mix'
+      ]
+    },
+    {
+      id: 'everyday-life',
+      title: 'Повседневность и бренды',
+      short: 'Повседневность',
+      icon: '🏠',
+      accent: '#fbbf24',
+      desc: 'Быт, профессии, одежда, авто, экономика, банки, марки, ностальгия и жизненные ситуации',
+      promptIds: [
+        'kitchen-item', 'car-brand', 'profession-oneword', 'currency-world',
+        'fabric-material', 'clothing-item', 'phobia-fear', 'tool-hardware',
+        'furniture-interior', 'cosmetics-hygiene', 'fashion-brand', 'stationery-item',
+        'human-emotion', 'jewelry-accessory', 'car-trunk-glovebox', 'dacha-garden-item',
+        'round-object', 'hairstyle', 'pharmacy-item', 'paired-thing',
+        'car-part', 'lateness-excuse', 'popular-gift', 'building-type',
+        'finance-econ-term', 'retail-marketplace-bank', 'airline-delivery-brand', 'luxury-watch-perfume',
+        'business-job-role', 'ussr-everyday-item', 'school-90s-childhood', 'billionaire-tycoon',
+        'bathroom-item', 'repair-job', 'road-sign-term'
+      ]
+    }
+  ];
+
+  const THEME_BY_ID = Object.create(null);
+  THEMES.forEach((th) => { THEME_BY_ID[th.id] = th; });
+
+  function getTheme(id) {
+    return THEME_BY_ID[id] || null;
+  }
+
+  function getThemePrompts(id, count = 7) {
+    const th = getTheme(id);
+    if (!th) return [];
+    const pool = th.promptIds.map((pid) => PROMPT_BY_ID[pid]).filter(Boolean);
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = pool[i];
+      pool[i] = pool[j];
+      pool[j] = tmp;
+    }
+    return pool.slice(0, Math.min(count, pool.length));
+  }
+
+  function getPromptsByIds(ids) {
+    if (!Array.isArray(ids)) return [];
+    return ids.map((id) => PROMPT_BY_ID[id]).filter(Boolean);
+  }
+
+  function getArchivePromptsForDate(isoDate) {
+    const diveNum = getDiveNumberForIsoDate(isoDate);
+    if (!diveNum) return [];
+    return getDailyPrompts(diveNum);
+  }
+
   window.KRILLION_DATA = {
     TIERS,
     TIER_ORDER,
@@ -2407,13 +2654,23 @@
     AMBIENT_MARKERS,
     PROMPTS,
     EXPEDITIONS,
+    THEMES,
+    EPOCH_DATE,
     loadPromptAnswers,
     preloadPrompts,
     getTodayDiveNumber,
+    getDiveDateParts,
+    getDiveDateIso,
     getDiveDateLabel,
+    getDiveNumberForDate,
+    getDiveNumberForIsoDate,
+    getArchivePromptsForDate,
     getDailyPrompts,
     getDiveTheme,
     getExpedition,
-    getExpeditionPrompts
+    getExpeditionPrompts,
+    getTheme,
+    getThemePrompts,
+    getPromptsByIds
   };
 })();

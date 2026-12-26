@@ -24,6 +24,17 @@
     }
   }
 
+  function createPlayerId() {
+    try {
+      if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+        const bytes = new Uint8Array(9);
+        window.crypto.getRandomValues(bytes);
+        return 'p_' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      }
+    } catch (_) {}
+    return 'p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+  }
+
   const DEFAULT_STATE = {
     settings: {
       muted: false,
@@ -35,6 +46,8 @@
       unlockAllBuddies: false
     },
     buddyId: 'krillion',
+    playerId: '',
+    playerName: '',
     stats: {
       played: 0,
       streak: 0,
@@ -44,6 +57,8 @@
       bestScore: 0
     },
     completedDives: {}, // diveNumber -> { score, depth, results: [...] }
+    archiveCompleted: {}, // 'YYYY-MM-DD' -> { diveNumber, bestScore, bestDepth, score, depth, results, playedAt }
+    themeStats: {}, // themeId -> { bestScore, bestDepth, plays }
     expeditions: {}, // expeditionId -> { bestScore, bestDepth, stars, plays }
     seenEndlessIds: [], // prompt IDs already seen in Endless shuffle bag
     suggestions: [],
@@ -53,20 +68,30 @@
   function loadState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return structuredClone(DEFAULT_STATE);
+      if (!raw) {
+        const fresh = structuredClone(DEFAULT_STATE);
+        fresh.playerId = createPlayerId();
+        return fresh;
+      }
       const parsed = JSON.parse(raw);
       return {
         settings: { ...DEFAULT_STATE.settings, ...(parsed.settings || {}) },
         buddyId: parsed.buddyId || 'krillion',
+        playerId: typeof parsed.playerId === 'string' && parsed.playerId.length >= 6 ? parsed.playerId : createPlayerId(),
+        playerName: typeof parsed.playerName === 'string' ? parsed.playerName.slice(0, 24) : '',
         stats: { ...DEFAULT_STATE.stats, ...(parsed.stats || {}) },
         completedDives: parsed.completedDives || {},
+        archiveCompleted: parsed.archiveCompleted || {},
+        themeStats: parsed.themeStats || {},
         expeditions: parsed.expeditions || {},
         seenEndlessIds: Array.isArray(parsed.seenEndlessIds) ? parsed.seenEndlessIds : [],
         suggestions: parsed.suggestions || [],
         ratings: parsed.ratings || {}
       };
     } catch {
-      return structuredClone(DEFAULT_STATE);
+      const fresh = structuredClone(DEFAULT_STATE);
+      fresh.playerId = createPlayerId();
+      return fresh;
     }
   }
 
@@ -2196,8 +2221,12 @@
 
   // ---------------- Game Session State ----------------
   let session = {
-    mode: 'daily', // 'daily' | 'archive' | 'endless'
+    mode: 'daily', // 'daily' | 'archive' | 'expedition' | 'theme' | 'duel' | 'endless'
     diveNumber: DATA.getTodayDiveNumber(),
+    expeditionId: null,
+    themeId: null,
+    duelRoom: null,
+    duelSubmitted: false,
     phase: 'intro',
     prompts: [],
     roundIndex: 0,
@@ -2216,6 +2245,9 @@
     const prevPhase = session.phase;
     session.phase = phase;
     appEl.dataset.phase = phase;
+    if (phase !== 'done' && typeof stopDuelPolling === 'function') {
+      stopDuelPolling();
+    }
     if (phase !== 'answering') {
       document.documentElement.classList.remove('kb-open');
       if (prevPhase === 'answering' && typeof syncViewportLayout === 'function') {
@@ -2279,11 +2311,30 @@
     return shufflePrompts(unseen).concat(shufflePrompts(rest));
   }
 
+  function setSurfacePill(kicker, icon, label, accent) {
+    surfaceNoteEl.classList.add('ds-theme-pill');
+    surfaceNoteEl.style.setProperty('--theme-accent', accent || 'var(--color-lumen-cyan)');
+    const iconHtml = icon ? `<span class="ds-theme-pill-icon" aria-hidden="true">${escapeHtml(icon)}</span>` : '';
+    surfaceNoteEl.innerHTML = `<span class="ds-theme-pill-kicker">${escapeHtml(kicker)}</span>${iconHtml}<span>${escapeHtml(label)}</span>`;
+    surfaceNoteEl.hidden = false;
+  }
+
+  function clearSurfacePill() {
+    surfaceNoteEl.classList.remove('ds-theme-pill');
+    surfaceNoteEl.style.removeProperty('--theme-accent');
+    surfaceNoteEl.textContent = '';
+    surfaceNoteEl.hidden = true;
+  }
+
   function openMode(mode, param = DATA.getTodayDiveNumber()) {
     clearTimers();
+    if (typeof stopDuelPolling === 'function') stopDuelPolling();
     session.mode = mode;
-    session.diveNumber = mode === 'expedition' ? DATA.getTodayDiveNumber() : param;
+    session.diveNumber = (mode === 'daily' || mode === 'archive') ? param : DATA.getTodayDiveNumber();
     session.expeditionId = mode === 'expedition' ? param : null;
+    session.themeId = mode === 'theme' ? param : null;
+    session.duelRoom = mode === 'duel' ? param : null;
+    session.duelSubmitted = false;
     session.newlyUnlockedBuddies = [];
     session.roundIndex = 0;
     session.totalScore = 0;
@@ -2307,26 +2358,17 @@
     floorEl.style.display = mode === 'endless' ? 'none' : 'block';
 
     const expObj = mode === 'expedition' && DATA.getExpedition ? DATA.getExpedition(param) : null;
-    const diveTheme = expObj
-      ? expObj
-      : (mode === 'daily' || mode === 'archive') && DATA.getDiveTheme
-        ? DATA.getDiveTheme(session.diveNumber)
-        : null;
+    const themeObj = mode === 'theme' && DATA.getTheme ? DATA.getTheme(param) : null;
+    const diveTheme = (mode === 'daily' || mode === 'archive') && DATA.getDiveTheme
+      ? DATA.getDiveTheme(session.diveNumber)
+      : null;
 
-    if (diveTheme) {
-      const kickerText = expObj ? `ЭКСПЕДИЦИЯ #${expObj.num}` : 'ТЕМА ДНЯ';
-      surfaceNoteEl.classList.add('ds-theme-pill');
-      surfaceNoteEl.style.setProperty('--theme-accent', diveTheme.accent);
-      surfaceNoteEl.innerHTML = `<span class="ds-theme-pill-kicker">${kickerText}</span><span class="ds-theme-pill-icon" aria-hidden="true">${escapeHtml(diveTheme.icon)}</span><span>${escapeHtml(diveTheme.title)}</span>`;
-      surfaceNoteEl.hidden = false;
-    } else {
-      surfaceNoteEl.classList.remove('ds-theme-pill');
-      surfaceNoteEl.style.removeProperty('--theme-accent');
-      surfaceNoteEl.textContent = '';
-      surfaceNoteEl.hidden = true;
-    }
+    clearSurfacePill();
 
     if (mode === 'daily') {
+      if (diveTheme) {
+        setSurfacePill('ТЕМА ДНЯ', diveTheme.icon, diveTheme.title, diveTheme.accent);
+      }
       session.prompts = DATA.getDailyPrompts(session.diveNumber);
       heroTaglineEl.textContent = 'ЕЖЕДНЕВНОЕ ПОГРУЖЕНИЕ';
       heroSublineEl.textContent = '7 вопросов · 25 секунд на каждый · редкие ответы погружают глубже';
@@ -2343,10 +2385,43 @@
         beginBtn.classList.remove('secondary');
       }
     } else if (mode === 'archive') {
+      const dateLabel = DATA.getDiveDateLabel(session.diveNumber);
+      const isoDate = DATA.getDiveDateIso(session.diveNumber);
+      const savedArch = getArchiveRecord(session.diveNumber, isoDate);
+      setSurfacePill('АРХИВ', '⟲', dateLabel, '#4de3ff');
       session.prompts = DATA.getDailyPrompts(session.diveNumber);
-      heroTaglineEl.textContent = `АРХИВ · ПОГРУЖЕНИЕ #${session.diveNumber}`;
-      heroSublineEl.textContent = `7 вопросов от ${DATA.getDiveDateLabel(session.diveNumber)} · бесплатный доступ`;
-      introDiveNumEl.textContent = `АРХИВ #${session.diveNumber}`;
+      heroTaglineEl.textContent = `АРХИВ · ${dateLabel}`;
+      heroSublineEl.textContent = savedArch
+        ? `Погружение #${session.diveNumber} · рекорд: ${savedArch.bestScore ?? savedArch.score} очк (-${savedArch.bestDepth ?? savedArch.depth}м) · не влияет на серию`
+        : `Погружение #${session.diveNumber} · 7 вопросов · не влияет на ежедневную серию`;
+      introDiveNumEl.textContent = `АРХИВ · ${dateLabel}`;
+      metaDailyBtn.hidden = false;
+      metaEndlessBtn.hidden = false;
+      beginBtn.textContent = savedArch ? '▼ ПЕРЕИГРАТЬ ДЕНЬ ▼' : '▼ НАЧАТЬ ПОГРУЖЕНИЕ ▼';
+      beginBtn.classList.remove('secondary');
+    } else if (mode === 'theme' && themeObj) {
+      session.prompts = DATA.getThemePrompts(themeObj.id, 7);
+      const savedTh = (appState.themeStats || {})[themeObj.id];
+      setSurfacePill('ТЕМА', themeObj.icon, themeObj.title, themeObj.accent);
+      heroTaglineEl.textContent = 'ТЕМАТИЧЕСКОЕ ПОГРУЖЕНИЕ';
+      heroSublineEl.textContent = savedTh
+        ? `7 случайных вопросов из ${themeObj.promptIds.length} · рекорд: -${savedTh.bestDepth}м (${savedTh.bestScore} очк)`
+        : `${themeObj.desc} · 7 случайных вопросов`;
+      introDiveNumEl.textContent = `ТЕМА · ${themeObj.short.toUpperCase()}`;
+      metaDailyBtn.hidden = false;
+      metaEndlessBtn.hidden = false;
+      beginBtn.textContent = '▼ НАЧАТЬ ПОГРУЖЕНИЕ ▼';
+      beginBtn.classList.remove('secondary');
+    } else if (mode === 'duel' && session.duelRoom) {
+      const room = session.duelRoom;
+      const roomPrompts = DATA.getPromptsByIds(room.questionIds);
+      session.prompts = roomPrompts.length === 7 ? roomPrompts : shufflePrompts(DATA.PROMPTS).slice(0, 7);
+      const packLabel = getDuelPackLabel(room);
+      setSurfacePill(`ДУЭЛЬ · ${room.code}`, '⚔', packLabel, '#ff5d8f');
+      heroTaglineEl.textContent = `КОМНАТА ${room.code}`;
+      const pCount = Array.isArray(room.players) ? room.players.length : 0;
+      heroSublineEl.textContent = `${packLabel} · 7 одинаковых вопросов · участников: ${pCount}`;
+      introDiveNumEl.textContent = `ДУЭЛЬ · ${room.code}`;
       metaDailyBtn.hidden = false;
       metaEndlessBtn.hidden = false;
       beginBtn.textContent = '▼ НАЧАТЬ ПОГРУЖЕНИЕ ▼';
@@ -2354,6 +2429,7 @@
     } else if (mode === 'expedition' && expObj) {
       session.prompts = DATA.getExpeditionPrompts(expObj.id);
       const savedExp = (appState.expeditions || {})[expObj.id];
+      setSurfacePill(`ЭКСПЕДИЦИЯ #${expObj.num}`, expObj.icon, expObj.title, expObj.accent);
       heroTaglineEl.textContent = `ЭКСПЕДИЦИЯ #${expObj.num} ИЗ ${DATA.EXPEDITIONS.length}`;
       heroSublineEl.textContent = savedExp
         ? `7 вопросов по теме · лучший результат: ${savedExp.bestScore} очк (-${savedExp.bestDepth}м)`
@@ -2399,7 +2475,9 @@
   function updateMenuCurrent() {
     document.querySelectorAll('[data-nav]').forEach((el) => {
       const target = el.dataset.nav;
-      const active = target === session.mode || (target === 'expeditions' && session.mode === 'expedition');
+      const active = target === session.mode
+        || (target === 'expeditions' && session.mode === 'expedition')
+        || (target === 'themes' && session.mode === 'theme');
       el.setAttribute('aria-current', active ? 'page' : 'false');
     });
   }
@@ -2431,6 +2509,24 @@
     return session.prompts[session.roundIndex];
   }
 
+  function getActiveModeHudBadge() {
+    if (session.mode === 'archive') {
+      return `АРХИВ · ${DATA.getDiveDateLabel(session.diveNumber)}`;
+    }
+    if (session.mode === 'theme' && session.themeId) {
+      const th = DATA.getTheme(session.themeId);
+      return th ? `${th.icon} ${th.short.toUpperCase()}` : '';
+    }
+    if (session.mode === 'expedition' && session.expeditionId) {
+      const exp = DATA.getExpedition(session.expeditionId);
+      return exp ? `${exp.icon} ${exp.short.toUpperCase()}` : '';
+    }
+    if (session.mode === 'duel' && session.duelRoom) {
+      return `⚔ ДУЭЛЬ · ${session.duelRoom.code}`;
+    }
+    return '';
+  }
+
   function updateHud() {
     hudDepthEl.textContent = `${RU_NUM_FMT.format(session.totalDepthM)}м`;
     hudScoreEl.textContent = String(session.totalScore);
@@ -2443,7 +2539,10 @@
         .map((r) => `<i class="done" style="--tc:${DATA.TIERS[r.tier].color};"></i>`)
         .join('') + '<i class="cur"></i>';
     } else {
-      hudCountEl.textContent = `ВОПРОС ${session.roundIndex + 1} ИЗ 7`;
+      const modeTag = getActiveModeHudBadge();
+      hudCountEl.textContent = modeTag
+        ? `ВОПРОС ${session.roundIndex + 1}/7 · ${modeTag}`
+        : `ВОПРОС ${session.roundIndex + 1} ИЗ 7`;
       hudDotsEl.innerHTML = Array.from({ length: 7 }, (_, i) => {
         if (i < session.results.length) {
           const t = DATA.TIERS[session.results[i].tier];
@@ -2489,14 +2588,17 @@
 
     updateHud();
 
-    const roundTheme = session.mode !== 'endless' && DATA.getDiveTheme
+    const modeBadge = getActiveModeHudBadge();
+    const roundTheme = session.mode === 'daily' && DATA.getDiveTheme
       ? DATA.getDiveTheme(session.diveNumber)
       : null;
     cardRoundEl.textContent = session.mode === 'endless'
       ? `ВОПРОС ${session.roundIndex + 1} · БЕСКОНЕЧНЫЙ`
-      : roundTheme
-        ? `ВОПРОС ${session.roundIndex + 1} ИЗ 7 · ${roundTheme.icon} ${roundTheme.short.toUpperCase()}`
-        : `ВОПРОС ${session.roundIndex + 1} ИЗ 7`;
+      : modeBadge
+        ? `ВОПРОС ${session.roundIndex + 1} ИЗ 7 · ${modeBadge}`
+        : roundTheme
+          ? `ВОПРОС ${session.roundIndex + 1} ИЗ 7 · ${roundTheme.icon} ${roundTheme.short.toUpperCase()}`
+          : `ВОПРОС ${session.roundIndex + 1} ИЗ 7`;
     cardPromptEl.textContent = prompt.text;
     promptCardEl.classList.remove('gone');
     promptCardEl.hidden = false;
@@ -3026,16 +3128,32 @@
       };
       saveState();
     } else if (session.mode === 'archive') {
-      const key = String(session.diveNumber);
-      const prev = appState.completedDives[key];
-      if (!prev || session.totalScore >= prev.score) {
-        appState.completedDives[key] = {
-          score: session.totalScore,
-          depth: session.totalDepthM,
-          results: session.results
-        };
-        saveState();
-      }
+      // Save archive runs separately by ISO date — never mutates daily completedDives or streak
+      if (!appState.archiveCompleted) appState.archiveCompleted = {};
+      const isoDate = DATA.getDiveDateIso(session.diveNumber);
+      const prev = appState.archiveCompleted[isoDate];
+      const bestScore = prev ? Math.max(prev.bestScore ?? prev.score ?? 0, session.totalScore) : session.totalScore;
+      const bestDepth = prev ? Math.max(prev.bestDepth ?? prev.depth ?? 0, session.totalDepthM) : session.totalDepthM;
+      appState.archiveCompleted[isoDate] = {
+        diveNumber: session.diveNumber,
+        score: session.totalScore,
+        depth: session.totalDepthM,
+        bestScore,
+        bestDepth,
+        results: session.results,
+        playedAt: Date.now()
+      };
+      saveState();
+    } else if (session.mode === 'theme' && session.themeId) {
+      // Save themed dive personal bests separately — never mutates daily state
+      if (!appState.themeStats) appState.themeStats = {};
+      const prev = appState.themeStats[session.themeId];
+      appState.themeStats[session.themeId] = {
+        bestScore: prev ? Math.max(prev.bestScore || 0, session.totalScore) : session.totalScore,
+        bestDepth: prev ? Math.max(prev.bestDepth || 0, session.totalDepthM) : session.totalDepthM,
+        plays: (prev ? prev.plays || 0 : 0) + 1
+      };
+      saveState();
     } else if (session.mode === 'expedition' && session.expeditionId) {
       if (!appState.expeditions) appState.expeditions = {};
       const prev = appState.expeditions[session.expeditionId];
@@ -3051,12 +3169,17 @@
       };
       saveState();
     }
+    // Note: 'duel' and 'endless' never touch daily completedDives or streak stats.
 
     session.newlyUnlockedBuddies = DATA.BUDDIES.filter(
       (b) => !unlockedBefore.has(b.id) && isBuddyUnlocked(b, true)
     );
 
     showDoneScreen();
+
+    if (session.mode === 'duel' && session.duelRoom) {
+      submitDuelResult();
+    }
   }
 
   function computePercentile(score, maxScore = 700) {
@@ -3214,11 +3337,26 @@
     const pct = computePercentile(session.totalScore, maxPossible);
     const avgPerRound = roundCount > 0 ? Math.round(session.totalScore / roundCount) : 0;
 
+    const expObj = session.mode === 'expedition' && DATA.getExpedition
+      ? DATA.getExpedition(session.expeditionId)
+      : null;
+    const themeObj = session.mode === 'theme' && DATA.getTheme
+      ? DATA.getTheme(session.themeId)
+      : null;
+    const archiveDateLabel = session.mode === 'archive' ? DATA.getDiveDateLabel(session.diveNumber) : '';
+    const duelRoom = session.mode === 'duel' ? session.duelRoom : null;
+
     const badgeText = session.mode === 'daily'
       ? `ПОГРУЖЕНИЕ #${session.diveNumber} ЗАВЕРШЕНО`
       : session.mode === 'archive'
-        ? `АРХИВ #${session.diveNumber} ЗАВЕРШЁН`
-        : `БЕСКОНЕЧНОЕ · ${roundCount} ${pluralRu(roundCount, 'ВОПРОС', 'ВОПРОСА', 'ВОПРОСОВ')}`;
+        ? `АРХИВ · ${archiveDateLabel}`
+        : themeObj
+          ? `ТЕМА · ${themeObj.title.toUpperCase()}`
+          : expObj
+            ? `ЭКСПЕДИЦИЯ #${expObj.num} ЗАВЕРШЕНА`
+            : duelRoom
+              ? `ДУЭЛЬ · КОМНАТА ${duelRoom.code}`
+              : `БЕСКОНЕЧНОЕ · ${roundCount} ${pluralRu(roundCount, 'ВОПРОС', 'ВОПРОСА', 'ВОПРОСОВ')}`;
 
     const avg = appState.stats.played > 0
       ? Math.round(appState.stats.totalScore / appState.stats.played)
@@ -3240,17 +3378,75 @@
     }).join('');
 
     const catchHtml = session.results.map((r, idx) => renderCatchRow(r, idx)).join('');
-    const existingRating = appState.ratings[String(session.diveNumber)] || 0;
+    const ratingKey = session.mode === 'expedition'
+      ? `exp:${session.expeditionId}`
+      : session.mode === 'theme'
+        ? `theme:${session.themeId}`
+        : session.mode === 'duel' && duelRoom
+          ? `duel:${duelRoom.code}`
+          : String(session.diveNumber);
+    const existingRating = appState.ratings[ratingKey] || 0;
     const pctCaption = isEndless
       ? `ТЕМП ${avgPerRound} ОЧК/ВОПРОС · ЛУЧШЕ, ЧЕМ У ${pct}% НЫРЯЛЬЩИКОВ`
       : `ЛУЧШЕ, ЧЕМ У ${pct}% СЕГОДНЯШНИХ НЫРЯЛЬЩИКОВ`;
 
-    const doneTheme = !isEndless && DATA.getDiveTheme
-      ? DATA.getDiveTheme(session.diveNumber)
-      : null;
-    const doneThemeHtml = doneTheme
-      ? `<div class="ds-done-theme" style="--theme-accent:${doneTheme.accent};"><span>${escapeHtml(doneTheme.icon)}</span><span>${escapeHtml(doneTheme.title)}</span></div>`
-      : '';
+    let doneThemeHtml = '';
+    if (themeObj) {
+      doneThemeHtml = `<div class="ds-done-theme" style="--theme-accent:${themeObj.accent};"><span>${escapeHtml(themeObj.icon)}</span><span>${escapeHtml(themeObj.title)}</span></div>`;
+    } else if (expObj) {
+      doneThemeHtml = `<div class="ds-done-theme" style="--theme-accent:${expObj.accent};"><span>${escapeHtml(expObj.icon)}</span><span>${escapeHtml(expObj.title)}</span></div>`;
+    } else if (session.mode === 'archive') {
+      doneThemeHtml = `<div class="ds-done-theme" style="--theme-accent:#4de3ff;"><span>⟲</span><span>АРХИВ · ${escapeHtml(archiveDateLabel)} (#${session.diveNumber})</span></div>`;
+    } else if (duelRoom) {
+      doneThemeHtml = `<div class="ds-done-theme" style="--theme-accent:#ff5d8f;"><span>⚔</span><span>КОМНАТА ${escapeHtml(duelRoom.code)} · ${escapeHtml(getDuelPackLabel(duelRoom))}</span></div>`;
+    } else if (!isEndless && DATA.getDiveTheme) {
+      const dt = DATA.getDiveTheme(session.diveNumber);
+      if (dt) {
+        doneThemeHtml = `<div class="ds-done-theme" style="--theme-accent:${dt.accent};"><span>${escapeHtml(dt.icon)}</span><span>${escapeHtml(dt.title)}</span></div>`;
+      }
+    }
+
+    const unlockHtml = (session.newlyUnlockedBuddies || []).map((b) => `
+      <div class="ds-unlock-banner">
+        <img src="${b.sprite}" alt="">
+        <div>
+          <div class="ds-unlock-kicker">НОВЫЙ СПУТНИК ОТКРЫТ В ГАРДЕРОБЕ</div>
+          <div class="ds-unlock-name">${escapeHtml(b.name)}</div>
+        </div>
+      </div>
+    `).join('');
+
+    const duelSectionHtml = duelRoom ? `
+      <div id="done-duel-section">
+        <div class="ds-fathom-rule">
+          <span>ТАБЛИЦА ЛИДЕРОВ КОМНАТЫ</span>
+          <span class="ds-fathom-sub">● LIVE 5С</span>
+        </div>
+        <div class="ds-duel-done-box">
+          <div class="ds-duel-done-top">
+            <span class="ds-duel-done-code">⚔ ${escapeHtml(duelRoom.code)}</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" id="done-duel-copy-link" class="ds-bug-refresh-btn">ССЫЛКА КОМНАТЫ</button>
+              <button type="button" id="done-duel-refresh" class="ds-bug-refresh-btn">ОБНОВИТЬ ↻</button>
+            </div>
+          </div>
+          <p id="done-duel-status" class="ds-bug-status" role="status" aria-live="polite" hidden></p>
+          <div id="done-duel-leaderboard" class="ds-duel-lb-list">${renderDuelLeaderboardHtml(duelRoom.players || [])}</div>
+        </div>
+      </div>
+    ` : '';
+
+    const replayBtnHtml = session.mode === 'theme'
+      ? '<button id="done-replay-btn" type="button" class="ds-action-btn">СЫГРАТЬ ЕЩЁ РАЗ ↻</button>'
+      : session.mode === 'duel'
+        ? '<button id="done-open-duel-btn" type="button" class="ds-action-btn">КОМНАТЫ И НОВАЯ ДУЭЛЬ ⚔</button>'
+        : session.mode !== 'daily'
+          ? '<button id="done-replay-btn" type="button" class="ds-action-btn">СЫГРАТЬ ЗАНОВО</button>'
+          : '';
+
+    const logbookBest = session.mode === 'daily'
+      ? Math.max(appState.stats.bestScore, session.totalScore)
+      : appState.stats.bestScore;
 
     doneInnerEl.innerHTML = `
       <div>
@@ -3270,6 +3466,9 @@
           <p class="ds-percentile-text">${pctCaption}</p>
         </div>
       </div>
+
+      ${unlockHtml}
+      ${duelSectionHtml}
 
       <div>
         <div class="ds-fathom-rule">
@@ -3291,11 +3490,13 @@
 
       <div class="ds-actions-stack">
         <button id="copy-result-btn" type="button" class="ds-action-btn btn-descend">СКОПИРОВАТЬ РЕЗУЛЬТАТ</button>
+        ${replayBtnHtml}
         <div class="ds-actions-sub">
-          <button id="done-endless-btn" type="button" class="ds-action-btn">НЫРЯТЬ ДАЛЬШЕ ∞</button>
+          <button id="done-duel-btn" type="button" class="ds-action-btn">ДУЭЛЬ ⚔</button>
+          <button id="done-themes-btn" type="button" class="ds-action-btn">ТЕМЫ ◈</button>
           <button id="done-archive-btn" type="button" class="ds-action-btn">АРХИВ ⟲</button>
+          <button id="done-endless-btn" type="button" class="ds-action-btn">НЫРЯТЬ ДАЛЬШЕ ∞</button>
         </div>
-        ${session.mode !== 'daily' ? '<button id="done-replay-btn" type="button" class="ds-action-btn">СЫГРАТЬ ЗАНОВО</button>' : ''}
       </div>
 
       <div>
@@ -3308,7 +3509,7 @@
 
       <div class="ds-logbook">
         <div class="ds-logbook-stats">
-          бортовой журнал · серия <b>${appState.stats.streak}</b> · игр <b>${appState.stats.played}</b> · среднее <b>${avg}</b> · рекорд <b>${Math.max(appState.stats.bestScore, session.totalScore)}</b> · следующее погружение через <b id="next-dive-countdown">--:--:--</b>
+          бортовой журнал · серия <b>${appState.stats.streak}</b> · игр <b>${appState.stats.played}</b> · среднее <b>${avg}</b> · рекорд <b>${logbookBest}</b> · следующее погружение через <b id="next-dive-countdown">--:--:--</b>
         </div>
 
         <div class="ds-rating-row">
@@ -3337,6 +3538,9 @@
 
     wireDoneHandlers();
     startMidnightCountdown();
+    if (duelRoom) {
+      startDuelPolling(duelRoom.code);
+    }
   }
 
   function renderCatchRow(result, idx) {
@@ -3505,11 +3709,13 @@
       const expObj = session.mode === 'expedition' && DATA.getExpedition
         ? DATA.getExpedition(session.expeditionId)
         : null;
-      const shareTheme = expObj
-        ? expObj
-        : session.mode !== 'endless' && DATA.getDiveTheme
-          ? DATA.getDiveTheme(session.diveNumber)
-          : null;
+      const themeObj = session.mode === 'theme' && DATA.getTheme
+        ? DATA.getTheme(session.themeId)
+        : null;
+      const duelRoom = session.mode === 'duel' ? session.duelRoom : null;
+      const shareTheme = expObj || themeObj || (session.mode === 'daily' && DATA.getDiveTheme
+        ? DATA.getDiveTheme(session.diveNumber)
+        : null);
       const themeSuffix = shareTheme ? ` · ${shareTheme.icon} ${shareTheme.title}` : '';
       const expStarsStr = expObj
         ? ` (${'★'.repeat(getExpeditionStars(session.totalScore))}${'☆'.repeat(3 - getExpeditionStars(session.totalScore))})`
@@ -3517,13 +3723,20 @@
       const header = session.mode === 'daily'
         ? `КРИЛЛИОН #${session.diveNumber}${themeSuffix}`
         : session.mode === 'archive'
-          ? `КРИЛЛИОН (Архив #${session.diveNumber}${themeSuffix})`
-          : expObj
-            ? `КРИЛЛИОН · Экспедиция #${expObj.num}${themeSuffix}${expStarsStr}`
-            : `КРИЛЛИОН (Бесконечный · ${session.results.length} раунд.)`;
+          ? `КРИЛЛИОН · АРХИВ · ${DATA.getDiveDateLabel(session.diveNumber)} (#${session.diveNumber})`
+          : themeObj
+            ? `КРИЛЛИОН · ${themeObj.icon} ${themeObj.title}`
+            : duelRoom
+              ? `КРИЛЛИОН · ⚔ Дуэль ${duelRoom.code}`
+              : expObj
+                ? `КРИЛЛИОН · Экспедиция #${expObj.num}${themeSuffix}${expStarsStr}`
+                : `КРИЛЛИОН (Бесконечный · ${session.results.length} раунд.)`;
       let text = `${header}\n${session.totalScore} очков · -${session.totalDepthM.toLocaleString('ru-RU')}м\n${blocks}`;
       if (appState.settings.shareLink) {
-        text += `\n${window.location.href.split('#')[0]}`;
+        const shareUrl = duelRoom
+          ? getDuelShareUrl(duelRoom.code)
+          : window.location.href.split('?')[0].split('#')[0];
+        text += `\n${shareUrl}`;
       }
       navigator.clipboard?.writeText(text).catch(() => {});
       copyBtn.textContent = 'СКОПИРОВАНО ✓';
@@ -3533,6 +3746,53 @@
         copyBtn.classList.remove('copied');
       }, 2200);
     });
+
+    const doneDuelCopyBtn = document.getElementById('done-duel-copy-link');
+    if (doneDuelCopyBtn && session.duelRoom) {
+      doneDuelCopyBtn.addEventListener('click', () => {
+        sfx.click();
+        const link = getDuelShareUrl(session.duelRoom.code);
+        navigator.clipboard?.writeText(link).catch(() => {});
+        doneDuelCopyBtn.textContent = 'СКОПИРОВАНО ✓';
+        setTimeout(() => { doneDuelCopyBtn.textContent = 'ССЫЛКА КОМНАТЫ'; }, 2000);
+      });
+    }
+
+    const doneDuelRefreshBtn = document.getElementById('done-duel-refresh');
+    if (doneDuelRefreshBtn && session.duelRoom) {
+      doneDuelRefreshBtn.addEventListener('click', async () => {
+        sfx.click();
+        doneDuelRefreshBtn.disabled = true;
+        doneDuelRefreshBtn.textContent = 'ОБНОВЛЯЕМ…';
+        await refreshActiveDuelRoom(session.duelRoom.code, true);
+        doneDuelRefreshBtn.textContent = 'ОБНОВИТЬ ↻';
+        doneDuelRefreshBtn.disabled = false;
+      });
+    }
+
+    const doneDuelBtn = document.getElementById('done-duel-btn');
+    if (doneDuelBtn) {
+      doneDuelBtn.addEventListener('click', () => {
+        sfx.click();
+        openDuelModal();
+      });
+    }
+
+    const doneOpenDuelBtn = document.getElementById('done-open-duel-btn');
+    if (doneOpenDuelBtn) {
+      doneOpenDuelBtn.addEventListener('click', () => {
+        sfx.click();
+        openDuelModal(session.duelRoom ? 'room' : 'create');
+      });
+    }
+
+    const doneThemesBtn = document.getElementById('done-themes-btn');
+    if (doneThemesBtn) {
+      doneThemesBtn.addEventListener('click', () => {
+        sfx.click();
+        openModal('themes-backdrop');
+      });
+    }
 
     const doneEndlessBtn = document.getElementById('done-endless-btn');
     if (doneEndlessBtn) {
@@ -3562,7 +3822,11 @@
     if (replayBtn) {
       replayBtn.addEventListener('click', () => {
         sfx.click();
-        const arg = session.mode === 'expedition' ? session.expeditionId : session.diveNumber;
+        const arg = session.mode === 'expedition'
+          ? session.expeditionId
+          : session.mode === 'theme'
+            ? session.themeId
+            : session.diveNumber;
         openMode(session.mode, arg);
         startNextRound();
       });
@@ -3594,7 +3858,11 @@
         const val = Number(btn.dataset.rate);
         const ratingKey = session.mode === 'expedition'
           ? `exp:${session.expeditionId}`
-          : String(session.diveNumber);
+          : session.mode === 'theme'
+            ? `theme:${session.themeId}`
+            : session.mode === 'duel' && session.duelRoom
+              ? `duel:${session.duelRoom.code}`
+              : String(session.diveNumber);
         appState.ratings[ratingKey] = val;
         saveState();
         document.querySelectorAll('.ds-rate-btn').forEach((b) => {
@@ -4107,7 +4375,11 @@
   function openModal(id) {
     closeAllModals();
     if (id === 'wardrobe-backdrop') renderWardrobe();
-    if (id === 'archive-backdrop') renderArchive();
+    if (id === 'archive-backdrop') {
+      resetArchiveViewToToday();
+      renderArchive();
+    }
+    if (id === 'themes-backdrop') renderThemes();
     if (id === 'expeditions-backdrop') renderExpeditions();
     if (id === 'codex-backdrop') {
       const searchEl = document.getElementById('codex-search');
@@ -4234,6 +4506,9 @@
       el.classList.remove('open');
       el.hidden = true;
     });
+    if (!(session.phase === 'done' && session.mode === 'duel' && session.duelRoom)) {
+      if (typeof stopDuelPolling === 'function') stopDuelPolling();
+    }
     updateReplyIndicators();
   }
 
@@ -4352,40 +4627,700 @@
     });
   }
 
-  function renderArchive() {
-    const grid = document.getElementById('archive-grid');
+  // ---------------- Archive Interactive Russian Calendar ----------------
+  const RU_MONTHS = [
+    'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
+    'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'
+  ];
+
+  let archiveViewYear = DATA.EPOCH_DATE.year;
+  let archiveViewMonth = DATA.EPOCH_DATE.month;
+
+  function resetArchiveViewToToday() {
+    const todayParts = DATA.getDiveDateParts(DATA.getTodayDiveNumber());
+    archiveViewYear = todayParts.year;
+    archiveViewMonth = todayParts.month;
+  }
+
+  function getArchiveRecord(diveNum, isoDate) {
+    const archMap = appState.archiveCompleted || {};
+    if (archMap[isoDate]) return archMap[isoDate];
     const todayNum = DATA.getTodayDiveNumber();
-    const minNum = Math.max(1, todayNum - 13);
-    const items = [];
-    for (let n = todayNum; n >= minNum; n--) {
-      const saved = appState.completedDives[String(n)];
-      const dateStr = DATA.getDiveDateLabel(n);
-      const theme = DATA.getDiveTheme ? DATA.getDiveTheme(n) : null;
-      const themeHtml = theme
-        ? `<span class="ds-archive-theme" style="--theme-accent:${theme.accent};"><span>${escapeHtml(theme.icon)}</span><span>${escapeHtml(theme.short)}</span></span>`
-        : '';
-      items.push(`
-        <button type="button" class="ds-archive-item${saved ? ' completed' : ''}" data-dive-num="${n}">
-          <span class="ds-archive-num">#${n}${n === todayNum ? ' · сегодня' : ''}</span>
-          <span class="ds-archive-date">${dateStr}</span>
-          ${themeHtml}
-          ${saved ? `<span class="ds-archive-score">${saved.score} очк · -${saved.depth}м</span>` : '<span class="ds-archive-date" style="color:var(--color-foam);">сыграть →</span>'}
+    if (diveNum < todayNum && appState.completedDives && appState.completedDives[String(diveNum)]) {
+      return appState.completedDives[String(diveNum)];
+    }
+    return null;
+  }
+
+  function renderArchive() {
+    const grid = document.getElementById('archive-calendar-grid');
+    const summaryEl = document.getElementById('archive-summary');
+    const monthLabelEl = document.getElementById('archive-month-label');
+    const prevBtn = document.getElementById('archive-prev-month');
+    const nextBtn = document.getElementById('archive-next-month');
+    if (!grid) return;
+
+    const todayNum = DATA.getTodayDiveNumber();
+    const todayParts = DATA.getDiveDateParts(todayNum);
+    const epochYear = DATA.EPOCH_DATE.year;
+    const epochMonth = DATA.EPOCH_DATE.month;
+
+    // Clamp displayed month to [epochMonth, todayMonth]
+    const minYm = epochYear * 12 + epochMonth;
+    const maxYm = todayParts.year * 12 + todayParts.month;
+    let curYm = archiveViewYear * 12 + archiveViewMonth;
+    if (curYm < minYm) curYm = minYm;
+    if (curYm > maxYm) curYm = maxYm;
+    archiveViewYear = Math.floor(curYm / 12);
+    archiveViewMonth = curYm % 12;
+
+    if (monthLabelEl) {
+      monthLabelEl.textContent = `${RU_MONTHS[archiveViewMonth]} ${archiveViewYear}`;
+    }
+    if (prevBtn) prevBtn.disabled = curYm <= minYm;
+    if (nextBtn) nextBtn.disabled = curYm >= maxYm;
+
+    // Summary stats across all past days [1 .. todayNum - 1]
+    const totalPastDays = Math.max(0, todayNum - 1);
+    let completedPastCount = 0;
+    let bestArchiveDepth = 0;
+    for (let n = 1; n < todayNum; n++) {
+      const rec = getArchiveRecord(n, DATA.getDiveDateIso(n));
+      if (rec) {
+        completedPastCount += 1;
+        const d = rec.bestDepth ?? rec.depth ?? 0;
+        if (d > bestArchiveDepth) bestArchiveDepth = d;
+      }
+    }
+    if (summaryEl) {
+      summaryEl.innerHTML = `
+        <span>Пройдено прошлых дней: <b>${completedPastCount} / ${totalPastDays}</b></span>
+        <span>Лучшая глубина в архиве: <b>${bestArchiveDepth > 0 ? `-${RU_NUM_FMT.format(bestArchiveDepth)}м` : '—'}</b></span>
+      `;
+    }
+
+    const firstDayUtc = new Date(Date.UTC(archiveViewYear, archiveViewMonth, 1));
+    const startOffset = (firstDayUtc.getUTCDay() + 6) % 7; // Monday = 0
+    const daysInMonth = new Date(Date.UTC(archiveViewYear, archiveViewMonth + 1, 0)).getUTCDate();
+
+    const cells = [];
+    for (let i = 0; i < startOffset; i++) {
+      cells.push('<div class="ds-cal-cell empty" aria-hidden="true"></div>');
+    }
+
+    for (let day = 1; day <= daysInMonth; day++) {
+      const diveNum = DATA.getDiveNumberForDate(archiveViewYear, archiveViewMonth, day);
+      if (!diveNum || diveNum > todayNum) {
+        cells.push(`
+          <button type="button" class="ds-cal-cell disabled" disabled tabindex="-1">
+            <span class="ds-cal-day">${day}</span>
+          </button>
+        `);
+        continue;
+      }
+
+      if (diveNum === todayNum) {
+        const todaySaved = appState.completedDives && appState.completedDives[String(todayNum)];
+        cells.push(`
+          <button type="button" class="ds-cal-cell today${todaySaved ? ' done' : ''}" data-cal-dive="${diveNum}" data-cal-today="1" title="Сегодняшнее погружение #${diveNum}">
+            ${todaySaved ? '<span class="ds-cal-check" aria-hidden="true">✓</span>' : ''}
+            <span class="ds-cal-day">${day}</span>
+            <span class="ds-cal-today-tag">${todaySaved ? `-${todaySaved.depth}м` : 'сегодня'}</span>
+          </button>
+        `);
+        continue;
+      }
+
+      const isoDate = DATA.getDiveDateIso(diveNum);
+      const dateLabel = DATA.getDiveDateLabel(diveNum);
+      const rec = getArchiveRecord(diveNum, isoDate);
+      const bestDepth = rec ? (rec.bestDepth ?? rec.depth ?? 0) : 0;
+      cells.push(`
+        <button type="button" class="ds-cal-cell past${rec ? ' done' : ''}" data-cal-dive="${diveNum}" title="Архив · ${dateLabel} (#${diveNum})">
+          ${rec ? '<span class="ds-cal-check" aria-hidden="true">✓</span>' : ''}
+          <span class="ds-cal-day">${day}</span>
+          ${rec
+            ? `<span class="ds-cal-depth">-${bestDepth}м</span>`
+            : `<span class="ds-cal-dive-num">#${diveNum}</span>`}
         </button>
       `);
     }
-    grid.innerHTML = items.join('');
 
-    grid.querySelectorAll('[data-dive-num]').forEach((btn) => {
+    grid.innerHTML = cells.join('');
+
+    grid.querySelectorAll('[data-cal-dive]').forEach((btn) => {
       btn.addEventListener('click', () => {
         sfx.click();
-        const num = Number(btn.dataset.diveNum);
+        const num = Number(btn.dataset.calDive);
+        const isToday = btn.dataset.calToday === '1';
         closeAllModals();
-        if (num === todayNum) {
+        if (isToday) {
           openMode('daily', num);
         } else {
           openMode('archive', num);
         }
       });
+    });
+  }
+
+  const archivePrevBtn = document.getElementById('archive-prev-month');
+  if (archivePrevBtn) {
+    archivePrevBtn.addEventListener('click', () => {
+      sfx.click();
+      archiveViewMonth -= 1;
+      if (archiveViewMonth < 0) {
+        archiveViewMonth = 11;
+        archiveViewYear -= 1;
+      }
+      renderArchive();
+    });
+  }
+
+  const archiveNextBtn = document.getElementById('archive-next-month');
+  if (archiveNextBtn) {
+    archiveNextBtn.addEventListener('click', () => {
+      sfx.click();
+      archiveViewMonth += 1;
+      if (archiveViewMonth > 11) {
+        archiveViewMonth = 0;
+        archiveViewYear += 1;
+      }
+      renderArchive();
+    });
+  }
+
+  const archiveTodayBtn = document.getElementById('archive-today-btn');
+  if (archiveTodayBtn) {
+    archiveTodayBtn.addEventListener('click', () => {
+      sfx.click();
+      closeAllModals();
+      openMode('daily');
+    });
+  }
+
+  // ---------------- Themed Dives Modal ----------------
+  function renderThemes() {
+    const grid = document.getElementById('themes-grid');
+    if (!grid) return;
+    const themes = DATA.THEMES || [];
+    const statsMap = appState.themeStats || {};
+
+    grid.innerHTML = themes.map((th) => {
+      const rec = statsMap[th.id];
+      const qCount = th.promptIds.length;
+      const qWord = pluralRu(qCount, 'вопрос', 'вопроса', 'вопросов');
+      return `
+        <button type="button" class="ds-theme-card${rec ? ' played' : ''}" data-theme-id="${escapeHtml(th.id)}" style="--theme-accent:${th.accent};">
+          <div class="ds-theme-card-head">
+            <span class="ds-theme-icon" aria-hidden="true">${escapeHtml(th.icon)}</span>
+            <span class="ds-theme-count">${qCount} ${qWord}</span>
+          </div>
+          <div class="ds-theme-title">${escapeHtml(th.title)}</div>
+          <div class="ds-theme-desc">${escapeHtml(th.desc)}</div>
+          <div class="ds-theme-foot">
+            ${rec
+              ? `<span class="ds-theme-best">Рекорд: -${RU_NUM_FMT.format(rec.bestDepth)}м (${rec.bestScore} очк)</span>`
+              : '<span class="ds-theme-unplayed">7 случайных вопросов</span>'}
+            <span class="ds-exp-cta">нырнуть →</span>
+          </div>
+        </button>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('[data-theme-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sfx.click();
+        const themeId = btn.dataset.themeId;
+        closeAllModals();
+        openMode('theme', themeId);
+        startNextRound();
+      });
+    });
+  }
+
+  // ---------------- Online Private Duels / Rooms ----------------
+  const ROOMS_API_BASE = FEEDBACK_ENDPOINT.replace(/\/feedback\/?$/, '/api/rooms');
+  const DUEL_POLL_MS = 5000;
+  let activeDuelRoom = null;
+  let duelPollTimer = null;
+  let activeDuelTab = 'create';
+
+  function getDuelShareUrl(code) {
+    return `https://krillion-ru.online/?room=${encodeURIComponent(code)}`;
+  }
+
+  function getDuelPackLabel(room) {
+    if (!room) return 'Случайный микс';
+    if (room.mode === 'theme' && room.themeId) {
+      const th = DATA.getTheme ? DATA.getTheme(room.themeId) : null;
+      if (th) return `${th.icon} ${th.title}`;
+      if (room.themeTitle) return room.themeTitle;
+    }
+    if (room.themeTitle) return room.themeTitle;
+    return '🎲 Случайные 7 вопросов';
+  }
+
+  function formatDuelError(status, data) {
+    const code = data && typeof data.error === 'string' ? data.error : '';
+    if (status === 503 || code === 'rooms_kv_not_configured') {
+      return 'Онлайн-комнаты пока не активированы на сервере (нужно подключить ROOMS_KV в Cloudflare Worker — см. bot/README.md).';
+    }
+    if (status === 404 || code === 'room_not_found') {
+      return 'Комната с таким кодом не найдена или её срок хранения (7 дней) истёк.';
+    }
+    if (status === 409 || code === 'room_full') {
+      return 'В комнате достигнут максимум участников (50 игроков).';
+    }
+    if (status === 429) {
+      return 'Слишком много запросов. Подождите немного и попробуйте снова.';
+    }
+    if (code && !/^[a-z0-9_]+$/.test(code)) {
+      return code;
+    }
+    return 'Не удалось связаться с сервером комнат. Проверьте соединение и попробуйте снова.';
+  }
+
+  function setDuelStatus(elId, msg, type) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    if (!msg) {
+      el.hidden = true;
+      el.textContent = '';
+      el.classList.remove('is-ok', 'is-err');
+      return;
+    }
+    el.textContent = msg;
+    el.classList.toggle('is-ok', type === 'ok');
+    el.classList.toggle('is-err', type === 'err');
+    el.hidden = false;
+  }
+
+  function renderDuelLeaderboardHtml(players) {
+    const list = Array.isArray(players) ? players : [];
+    if (!list.length) {
+      return '<div class="ds-duel-lb-empty">Пока никто не завершил погружение. Станьте первым!</div>';
+    }
+    const medals = ['🥇', '🥈', '🥉'];
+    return list.map((p, idx) => {
+      const isMe = p.playerId === appState.playerId;
+      const buddy = DATA.BUDDIES.find((b) => b.id === p.buddyId) || DATA.BUDDIES[0];
+      const rankLabel = idx < 3 ? medals[idx] : `#${idx + 1}`;
+      return `
+        <div class="ds-duel-lb-row${isMe ? ' me' : ''}${idx === 0 ? ' rank-1' : ''}">
+          <span class="ds-duel-lb-rank">${rankLabel}</span>
+          <img class="ds-duel-lb-buddy" src="${buddy.sprite}" alt="">
+          <div class="ds-duel-lb-info">
+            <div class="ds-duel-lb-name">${escapeHtml(p.name || 'Игрок')}${isMe ? '<span class="ds-duel-lb-me-tag">ВЫ</span>' : ''}</div>
+          </div>
+          <div class="ds-duel-lb-metrics">
+            <div class="ds-duel-lb-depth">-${RU_NUM_FMT.format(Number(p.depth) || 0)}м</div>
+            <div class="ds-duel-lb-score">${Number(p.score) || 0} очк</div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function populateDuelPackSelect() {
+    const sel = document.getElementById('duel-create-pack');
+    if (!sel || sel.options.length > 0) return;
+    const opts = ['<option value="random">🎲 Случайные 7 вопросов</option>'];
+    (DATA.THEMES || []).forEach((th) => {
+      opts.push(`<option value="theme:${escapeHtml(th.id)}">${escapeHtml(th.icon)} ${escapeHtml(th.title)} (${th.promptIds.length} вопр.)</option>`);
+    });
+    sel.innerHTML = opts.join('');
+  }
+
+  function syncDuelInputsWithProfile() {
+    const buddy = DATA.BUDDIES.find((b) => b.id === appState.buddyId) || DATA.BUDDIES[0];
+    const buddyImg = document.getElementById('duel-create-buddy-img');
+    if (buddyImg) {
+      buddyImg.src = buddy.sprite;
+      buddyImg.alt = buddy.name;
+    }
+    const savedName = appState.playerName || '';
+    ['duel-create-name', 'duel-join-name', 'duel-room-nick-input'].forEach((id) => {
+      const inp = document.getElementById(id);
+      if (inp && !inp.value.trim() && savedName) {
+        inp.value = savedName;
+      }
+    });
+  }
+
+  function savePlayerName(rawName) {
+    const cleaned = String(rawName || '').trim().slice(0, 24);
+    if (cleaned) {
+      appState.playerName = cleaned;
+      saveState();
+      ['duel-create-name', 'duel-join-name', 'duel-room-nick-input'].forEach((id) => {
+        const inp = document.getElementById(id);
+        if (inp) inp.value = cleaned;
+      });
+    }
+    return cleaned;
+  }
+
+  function renderActiveDuelRoomViews() {
+    const room = activeDuelRoom;
+    const tabRoomBtn = document.getElementById('duel-tab-room');
+    const tabCodeEl = document.getElementById('duel-tab-code');
+    if (tabRoomBtn) tabRoomBtn.hidden = !room;
+    if (tabCodeEl && room) tabCodeEl.textContent = room.code;
+
+    if (room) {
+      const codeEl = document.getElementById('duel-room-code');
+      const packEl = document.getElementById('duel-room-pack');
+      const metaEl = document.getElementById('duel-room-meta');
+      const linkEl = document.getElementById('duel-room-link');
+      const lbEl = document.getElementById('duel-leaderboard');
+      const startBtn = document.getElementById('duel-start-btn');
+
+      if (codeEl) codeEl.textContent = room.code;
+      if (packEl) packEl.textContent = getDuelPackLabel(room);
+      const count = Array.isArray(room.players) ? room.players.length : 0;
+      if (metaEl) {
+        metaEl.textContent = `${count} ${pluralRu(count, 'участник', 'участника', 'участников')}`;
+      }
+      if (linkEl) linkEl.value = getDuelShareUrl(room.code);
+      const lbHtml = renderDuelLeaderboardHtml(room.players || []);
+      if (lbEl) lbEl.innerHTML = lbHtml;
+
+      const alreadySubmitted = (room.players || []).some((p) => p.playerId === appState.playerId);
+      if (startBtn) {
+        startBtn.textContent = alreadySubmitted ? '▼ СЫГРАТЬ ЕЩЁ РАЗ ▼' : '▼ НАЧАТЬ ПОГРУЖЕНИЕ ▼';
+      }
+
+      if (session.mode === 'duel' && session.duelRoom && session.duelRoom.code === room.code) {
+        session.duelRoom = room;
+        const doneLb = document.getElementById('done-duel-leaderboard');
+        if (doneLb) doneLb.innerHTML = lbHtml;
+      }
+    }
+  }
+
+  function stopDuelPolling() {
+    if (duelPollTimer) {
+      clearInterval(duelPollTimer);
+      duelPollTimer = null;
+    }
+  }
+
+  function startDuelPolling(code) {
+    stopDuelPolling();
+    if (!code) return;
+    duelPollTimer = setInterval(() => {
+      if (document.hidden) return;
+      const duelBd = document.getElementById('duel-backdrop');
+      const modalRoomVisible = duelBd && !duelBd.hidden && activeDuelTab === 'room';
+      const doneRoomVisible = session.phase === 'done' && session.mode === 'duel' && session.duelRoom && session.duelRoom.code === code;
+      if (!modalRoomVisible && !doneRoomVisible) {
+        stopDuelPolling();
+        return;
+      }
+      refreshActiveDuelRoom(code, false);
+    }, DUEL_POLL_MS);
+  }
+
+  async function refreshActiveDuelRoom(code, showErrors) {
+    if (!code) return null;
+    try {
+      const resp = await fetch(`${ROOMS_API_BASE}/${encodeURIComponent(code)}`);
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok || !data.room) {
+        if (showErrors) {
+          const msg = formatDuelError(resp.status, data);
+          setDuelStatus('duel-room-status', msg, 'err');
+          setDuelStatus('done-duel-status', msg, 'err');
+        }
+        return null;
+      }
+      activeDuelRoom = data.room;
+      renderActiveDuelRoomViews();
+      if (showErrors) {
+        setDuelStatus('duel-room-status', '', '');
+        setDuelStatus('done-duel-status', '', '');
+      }
+      return data.room;
+    } catch (_) {
+      if (showErrors) {
+        const msg = 'Ошибка сети при обновлении таблицы лидеров.';
+        setDuelStatus('duel-room-status', msg, 'err');
+        setDuelStatus('done-duel-status', msg, 'err');
+      }
+      return null;
+    }
+  }
+
+  function setDuelTab(tab) {
+    const resolved = tab === 'room' && !activeDuelRoom ? 'create' : tab;
+    activeDuelTab = resolved;
+
+    const panels = {
+      create: document.getElementById('duel-panel-create'),
+      join: document.getElementById('duel-panel-join'),
+      room: document.getElementById('duel-panel-room')
+    };
+    Object.keys(panels).forEach((k) => {
+      if (panels[k]) panels[k].hidden = k !== resolved;
+    });
+    document.querySelectorAll('[data-duel-tab]').forEach((btn) => {
+      btn.setAttribute('aria-selected', String(btn.dataset.duelTab === resolved));
+    });
+
+    if (resolved === 'room' && activeDuelRoom) {
+      renderActiveDuelRoomViews();
+      startDuelPolling(activeDuelRoom.code);
+    } else if (!(session.phase === 'done' && session.mode === 'duel')) {
+      stopDuelPolling();
+    }
+  }
+
+  function openDuelModal(preferredTab) {
+    populateDuelPackSelect();
+    syncDuelInputsWithProfile();
+    setDuelStatus('duel-create-status', '', '');
+    setDuelStatus('duel-join-status', '', '');
+    setDuelStatus('duel-room-status', '', '');
+    openModal('duel-backdrop');
+    renderActiveDuelRoomViews();
+    const tab = preferredTab || (activeDuelRoom ? 'room' : 'create');
+    setDuelTab(tab);
+  }
+
+  async function openDuelRoomByCode(rawCode, opts = {}) {
+    const code = String(rawCode || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(code)) {
+      if (!opts.fromUrl) {
+        setDuelStatus('duel-join-status', 'Введите корректный 6-символьный код комнаты (например, KR7X2M).', 'err');
+      }
+      return false;
+    }
+
+    if (opts.fromUrl) {
+      openDuelModal('join');
+      const codeInput = document.getElementById('duel-join-code');
+      if (codeInput) codeInput.value = code;
+      setDuelStatus('duel-join-status', `Загружаем комнату ${code}…`, 'ok');
+    }
+
+    try {
+      const resp = await fetch(`${ROOMS_API_BASE}/${encodeURIComponent(code)}`);
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok || !data.room) {
+        setDuelStatus('duel-join-status', formatDuelError(resp.status, data), 'err');
+        return false;
+      }
+      activeDuelRoom = data.room;
+      setDuelStatus('duel-join-status', '', '');
+      setDuelStatus('duel-room-status', '', '');
+      renderActiveDuelRoomViews();
+      setDuelTab('room');
+      if (opts.fromUrl && !appState.playerName) {
+        const nickInp = document.getElementById('duel-room-nick-input');
+        if (nickInp) setTimeout(() => nickInp.focus(), 80);
+      }
+      return true;
+    } catch (_) {
+      setDuelStatus('duel-join-status', 'Не удалось подключиться к серверу комнат. Попробуйте ещё раз.', 'err');
+      return false;
+    }
+  }
+
+  async function submitDuelResult() {
+    const room = session.duelRoom;
+    if (!room || session.duelSubmitted) return;
+    session.duelSubmitted = true;
+
+    const playerName = appState.playerName || 'Капитан';
+    setDuelStatus('done-duel-status', 'Отправляем ваш результат в комнату…', 'ok');
+
+    try {
+      const resp = await fetch(`${ROOMS_API_BASE}/${encodeURIComponent(room.code)}/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          playerId: appState.playerId,
+          name: playerName,
+          buddyId: appState.buddyId || 'krillion',
+          score: session.totalScore,
+          depth: session.totalDepthM,
+          rounds: session.results.map((r) => ({
+            promptId: r.promptId,
+            answer: r.answer,
+            tier: r.tier,
+            pts: r.pts,
+            depth: r.depth
+          }))
+        })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        session.duelSubmitted = false;
+        setDuelStatus('done-duel-status', formatDuelError(resp.status, data), 'err');
+        return;
+      }
+      if (data.room) {
+        activeDuelRoom = data.room;
+        session.duelRoom = data.room;
+        renderActiveDuelRoomViews();
+      }
+      setDuelStatus('done-duel-status', 'Результат сохранён в таблице лидеров ✓', 'ok');
+    } catch (_) {
+      session.duelSubmitted = false;
+      setDuelStatus('done-duel-status', 'Ошибка сети при сохранении результата. Нажмите «Обновить» позже.', 'err');
+    }
+  }
+
+  // Duel modal event listeners
+  document.querySelectorAll('[data-duel-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sfx.click();
+      setDuelTab(btn.dataset.duelTab);
+    });
+  });
+
+  const duelCreateForm = document.getElementById('duel-panel-create');
+  if (duelCreateForm) {
+    duelCreateForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      sfx.click();
+      const nameInp = document.getElementById('duel-create-name');
+      const packSel = document.getElementById('duel-create-pack');
+      const submitBtn = document.getElementById('duel-create-submit');
+
+      const nick = savePlayerName(nameInp ? nameInp.value : '') || 'Капитан';
+      const packVal = packSel ? packSel.value : 'random';
+      let mode = 'random';
+      let themeId = null;
+      let themeTitle = null;
+      let chosenPrompts = [];
+
+      if (packVal.startsWith('theme:')) {
+        themeId = packVal.slice(6);
+        const th = DATA.getTheme(themeId);
+        if (th) {
+          mode = 'theme';
+          themeTitle = `${th.icon} ${th.title}`;
+          chosenPrompts = DATA.getThemePrompts(themeId, 7);
+        }
+      }
+      if (chosenPrompts.length !== 7) {
+        mode = 'random';
+        themeId = null;
+        themeTitle = null;
+        chosenPrompts = shufflePrompts(DATA.PROMPTS).slice(0, 7);
+      }
+
+      const questionIds = chosenPrompts.map((p) => p.id);
+      const origText = submitBtn ? submitBtn.textContent : '';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'СОЗДАЁМ…';
+      }
+      setDuelStatus('duel-create-status', '', '');
+
+      try {
+        const resp = await fetch(ROOMS_API_BASE, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mode,
+            themeId,
+            themeTitle,
+            questionIds,
+            creatorName: nick,
+            creatorBuddy: appState.buddyId || 'krillion'
+          })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.ok || !data.room) {
+          setDuelStatus('duel-create-status', formatDuelError(resp.status, data), 'err');
+          return;
+        }
+        activeDuelRoom = data.room;
+        renderActiveDuelRoomViews();
+        setDuelTab('room');
+        setDuelStatus('duel-room-status', 'Комната создана! Скопируйте ссылку и отправьте друзьям.', 'ok');
+      } catch (_) {
+        setDuelStatus('duel-create-status', 'Не удалось подключиться к серверу комнат. Попробуйте ещё раз.', 'err');
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = origText || 'СОЗДАТЬ КОМНАТУ ⚔';
+        }
+      }
+    });
+  }
+
+  const duelJoinForm = document.getElementById('duel-panel-join');
+  if (duelJoinForm) {
+    duelJoinForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      sfx.click();
+      const nameInp = document.getElementById('duel-join-name');
+      const codeInp = document.getElementById('duel-join-code');
+      const submitBtn = document.getElementById('duel-join-submit');
+
+      if (nameInp && nameInp.value.trim()) savePlayerName(nameInp.value);
+      const origText = submitBtn ? submitBtn.textContent : '';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'ПОИСК…';
+      }
+      await openDuelRoomByCode(codeInp ? codeInp.value : '', { fromUrl: false });
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = origText || 'ВОЙТИ В КОМНАТУ →';
+      }
+    });
+  }
+
+  const duelCopyLinkBtn = document.getElementById('duel-copy-link-btn');
+  if (duelCopyLinkBtn) {
+    duelCopyLinkBtn.addEventListener('click', () => {
+      sfx.click();
+      if (!activeDuelRoom) return;
+      const link = getDuelShareUrl(activeDuelRoom.code);
+      navigator.clipboard?.writeText(link).catch(() => {});
+      duelCopyLinkBtn.textContent = 'СКОПИРОВАНО ✓';
+      duelCopyLinkBtn.classList.add('copied');
+      setTimeout(() => {
+        duelCopyLinkBtn.textContent = 'КОПИРОВАТЬ';
+        duelCopyLinkBtn.classList.remove('copied');
+      }, 2000);
+    });
+  }
+
+  const duelRefreshBtn = document.getElementById('duel-refresh-btn');
+  if (duelRefreshBtn) {
+    duelRefreshBtn.addEventListener('click', async () => {
+      sfx.click();
+      if (!activeDuelRoom) return;
+      duelRefreshBtn.disabled = true;
+      duelRefreshBtn.textContent = 'ОБНОВЛЯЕМ…';
+      await refreshActiveDuelRoom(activeDuelRoom.code, true);
+      duelRefreshBtn.textContent = 'ОБНОВИТЬ ↻';
+      duelRefreshBtn.disabled = false;
+    });
+  }
+
+  const duelStartBtn = document.getElementById('duel-start-btn');
+  if (duelStartBtn) {
+    duelStartBtn.addEventListener('click', () => {
+      sfx.click();
+      if (!activeDuelRoom) return;
+      const nickInp = document.getElementById('duel-room-nick-input');
+      const nick = savePlayerName(nickInp ? nickInp.value : appState.playerName);
+      if (!nick) {
+        setDuelStatus('duel-room-status', 'Введите никнейм, чтобы попасть в таблицу лидеров комнаты.', 'err');
+        if (nickInp) nickInp.focus();
+        return;
+      }
+      setDuelStatus('duel-room-status', '', '');
+      const roomToPlay = activeDuelRoom;
+      closeAllModals();
+      openMode('duel', roomToPlay);
+      startNextRound();
     });
   }
 
@@ -4397,7 +5332,9 @@
     if (!btn) return;
     sfx.click();
     const act = btn.dataset.action;
-    if (act === 'expeditions') openModal('expeditions-backdrop');
+    if (act === 'duel') openDuelModal();
+    else if (act === 'themes') openModal('themes-backdrop');
+    else if (act === 'expeditions') openModal('expeditions-backdrop');
     else if (act === 'archive') openModal('archive-backdrop');
     else if (act === 'endless') openMode('endless');
     else if (act === 'daily') openMode('daily');
@@ -4461,6 +5398,8 @@
       const target = btn.dataset.nav;
       closeAllModals();
       if (target === 'daily') openMode('daily');
+      else if (target === 'duel') openDuelModal();
+      else if (target === 'themes') openModal('themes-backdrop');
       else if (target === 'expeditions') openModal('expeditions-backdrop');
       else if (target === 'endless') openMode('endless');
       else if (target === 'menu') openModal('menu-backdrop');
@@ -4710,11 +5649,22 @@
   }
 
   // ---------------- Boot ----------------
+  saveState();
   initStaticDecor();
   applySettingsToDom();
   openMode('daily');
   updateReplyIndicators();
   setTimeout(() => { syncReportReplies(true); }, 400);
+
+  (function checkInitialRoomParam() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const roomCode = (params.get('room') || '').trim().toUpperCase();
+      if (/^[A-Z0-9]{6}$/.test(roomCode)) {
+        openDuelRoomByCode(roomCode, { fromUrl: true });
+      }
+    } catch (_) {}
+  })();
 
   let mainRafId = 0;
   let lastFrameTs = 0;

@@ -8,15 +8,19 @@
  *      на сообщение с жалобой/предложением, ответ сохраняется в REPORTS_KV и при следующем
  *      визите показывается игроку прямо на сайте.
  *   3. POST /replies — возвращает игроку ответы разработчика по списку его локальных reportId.
- *   4. GET  /health  — проверка статуса воркера и подключения KV.
+ *   4. POST /api/rooms — создаёт приватную комнату/дуэль (код из 6 символов, TTL 7 дней в ROOMS_KV).
+ *   5. GET  /api/rooms/:code — возвращает комнату и отсортированную таблицу лидеров.
+ *   6. POST /api/rooms/:code/submit — сохраняет результат игрока в комнате (с валидацией и дедупликацией по playerId).
+ *   7. GET  /health  — проверка статуса воркера и подключения KV.
  *
  * Секреты (Cloudflare Dashboard -> Settings -> Variables and Secrets, либо `wrangler secret put`):
  *   - BOT_TOKEN      : токен бота от @BotFather
  *   - ADMIN_CHAT_ID  : ваш Telegram Chat ID (число)
  *   - WEBHOOK_SECRET : (необязательно, но рекомендуется) случайная строка для защиты /webhook
  *
- * KV-хранилище (Cloudflare Dashboard -> Settings -> Bindings -> Add -> KV namespace):
+ * KV-хранилища (Cloudflare Dashboard -> Settings -> Bindings -> Add -> KV namespace):
  *   - REPORTS_KV     : KV namespace для хранения ответов игрокам (TTL 90 дней)
+ *   - ROOMS_KV       : KV namespace для приватных комнат/дуэлей (TTL 7 дней)
  */
 
 const ALLOWED_ORIGINS = new Set([
@@ -29,8 +33,10 @@ const ALLOWED_ORIGINS = new Set([
 const FEEDBACK_RATE_LIMIT_SEC = 20;
 const REPLIES_RATE_LIMIT_SEC = 2;
 const MAX_PUBLIC_BODY_BYTES = 8 * 1024;
+const MAX_ROOM_BODY_BYTES = 16 * 1024;
 const MAX_WEBHOOK_BODY_BYTES = 64 * 1024;
 const recentByKey = new Map();
+const windowCountsByKey = new Map();
 
 // Время хранения обращений и ответов в KV — 90 дней
 const REPORT_TTL_SECONDS = 90 * 24 * 60 * 60;
@@ -38,6 +44,25 @@ const MAX_REPORT_IDS_PER_QUERY = 20;
 const MAX_REPLIES_PER_REPORT = 10;
 const REPORT_ID_RE = /^[a-zA-Z0-9_-]{8,48}$/;
 const CONTROL_CHARS_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g;
+
+// Онлайн-комнаты / дуэли (TTL 7 дней)
+const ROOM_TTL_SECONDS = 7 * 24 * 60 * 60;
+const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const ROOM_CODE_RE = /^[A-Z0-9]{6}$/;
+const PROMPT_ID_RE = /^[a-z0-9-]{2,64}$/;
+const THEME_ID_RE = /^[a-z0-9_-]{1,64}$/;
+const BUDDY_ID_RE = /^[a-z0-9-]{1,32}$/;
+const PLAYER_ID_RE = /^[a-zA-Z0-9_-]{4,64}$/;
+const MAX_ROOM_PLAYERS = 50;
+const ROOM_QUESTIONS_COUNT = 7;
+const ALLOWED_ROOM_MODES = new Set(['random', 'theme', 'daily', 'expedition']);
+const ALLOWED_TIERS = new Set(['plankton', 'tooclever', 'schooler', 'rare', 'deepcut', 'krillion', 'miss']);
+const ROOM_CREATE_WINDOW_SEC = 60;
+const ROOM_CREATE_MAX_REQ = 20;
+const ROOM_SUBMIT_WINDOW_SEC = 60;
+const ROOM_SUBMIT_MAX_REQ = 40;
+const ROOM_GET_WINDOW_SEC = 60;
+const ROOM_GET_MAX_REQ = 120;
 
 const CATEGORY_META = {
   'missing-answer': { emoji: '❓', label: 'Нет ответа в базе' },
@@ -489,7 +514,7 @@ async function handleTelegramWebhook(request, env) {
     await sendTelegramMessage(
       env,
       message.chat.id,
-      `🤖 <b>КРИЛЛИОН Бот</b>\n• Webhook: ✅ работает\n• Хранилище REPORTS_KV: ${env.REPORTS_KV ? '✅ подключено' : '❌ не подключено'}\n• WEBHOOK_SECRET: ${env.WEBHOOK_SECRET ? '✅ задан' : '⚠️ не задан'}`
+      `🤖 <b>КРИЛЛИОН Бот</b>\n• Webhook: ✅ работает\n• Хранилище REPORTS_KV: ${env.REPORTS_KV ? '✅ подключено' : '❌ не подключено'}\n• Хранилище ROOMS_KV: ${env.ROOMS_KV ? '✅ подключено' : '❌ не подключено'}\n• WEBHOOK_SECRET: ${env.WEBHOOK_SECRET ? '✅ задан' : '⚠️ не задан'}`
     );
     return new Response('OK', { status: 200 });
   }
@@ -499,6 +524,317 @@ async function handleTelegramWebhook(request, env) {
   }
 
   return new Response('OK', { status: 200 });
+}
+
+// ---------------- Online Private Duels / Rooms API ----------------
+
+function checkWindowRateLimit(bucket, ip, windowSec, maxRequests) {
+  const key = `${bucket}:${ip || 'unknown'}`;
+  const now = Date.now();
+  const windowMs = windowSec * 1000;
+  let entry = windowCountsByKey.get(key);
+  if (!entry || now - entry.start >= windowMs) {
+    entry = { start: now, count: 0 };
+  }
+  if (entry.count >= maxRequests) {
+    windowCountsByKey.set(key, entry);
+    return false;
+  }
+  entry.count += 1;
+  windowCountsByKey.set(key, entry);
+
+  if (windowCountsByKey.size > 500) {
+    for (const [k, v] of windowCountsByKey) {
+      if (now - v.start >= windowMs * 2) windowCountsByKey.delete(k);
+    }
+  }
+  return true;
+}
+
+function generateRoomCode() {
+  const chars = ROOM_CODE_ALPHABET;
+  let code = '';
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(6);
+    crypto.getRandomValues(bytes);
+    for (let i = 0; i < 6; i++) {
+      code += chars[bytes[i] % chars.length];
+    }
+    return code;
+  }
+  for (let i = 0; i < 6; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return code;
+}
+
+function sortRoomPlayers(players) {
+  if (!Array.isArray(players)) return [];
+  return players.slice().sort((a, b) => {
+    const scoreDiff = (Number(b.score) || 0) - (Number(a.score) || 0);
+    if (scoreDiff !== 0) return scoreDiff;
+    const timeDiff = (Number(a.finishedAt) || 0) - (Number(b.finishedAt) || 0);
+    if (timeDiff !== 0) return timeDiff;
+    return (Number(b.depth) || 0) - (Number(a.depth) || 0);
+  });
+}
+
+function normalizeRoomCode(raw) {
+  if (typeof raw !== 'string') return '';
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return '';
+  }
+  const norm = decoded.trim().toUpperCase();
+  return ROOM_CODE_RE.test(norm) ? norm : '';
+}
+
+function sanitizeBuddyId(raw) {
+  const cleaned = cleanText(raw, 32).toLowerCase();
+  return BUDDY_ID_RE.test(cleaned) ? cleaned : 'krillion';
+}
+
+function sanitizeRounds(rawRounds, allowedPromptIds) {
+  if (!Array.isArray(rawRounds)) return [];
+  const allowedSet = new Set(allowedPromptIds);
+  const out = [];
+  const limit = Math.min(rawRounds.length, allowedPromptIds.length);
+  for (let i = 0; i < limit; i++) {
+    const item = rawRounds[i];
+    if (!item || typeof item !== 'object') continue;
+    const promptId = cleanText(item.promptId, 64);
+    if (!promptId || !allowedSet.has(promptId)) continue;
+    const rawTier = cleanText(item.tier, 20).toLowerCase();
+    const tier = ALLOWED_TIERS.has(rawTier) ? rawTier : 'miss';
+    const pts = Number.isFinite(Number(item.pts)) ? Math.max(0, Math.min(100, Math.round(Number(item.pts)))) : 0;
+    const depth = Number.isFinite(Number(item.depth)) ? Math.max(0, Math.min(1000, Math.round(Number(item.depth)))) : 0;
+    const answer = item.answer == null ? null : cleanText(String(item.answer), 100) || null;
+    out.push({ promptId, answer, tier, pts, depth });
+  }
+  return out;
+}
+
+async function handleCreateRoom(request, env, origin) {
+  if (!isAllowedOrigin(origin)) {
+    return jsonResponse({ ok: false, error: 'Запрещённый источник запроса.' }, 403, origin);
+  }
+  if (!env.ROOMS_KV) {
+    return jsonResponse({ ok: false, error: 'rooms_kv_not_configured' }, 503, origin);
+  }
+
+  const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+  if (!checkWindowRateLimit('rooms_create', clientIp, ROOM_CREATE_WINDOW_SEC, ROOM_CREATE_MAX_REQ)) {
+    return jsonResponse({ ok: false, error: 'Слишком много запросов. Попробуйте через минуту.' }, 429, origin);
+  }
+
+  const parsed = await readJsonWithLimit(request, MAX_ROOM_BODY_BYTES);
+  if (parsed.error) {
+    return jsonResponse({ ok: false, error: parsed.error }, parsed.status, origin);
+  }
+  const payload = parsed.data;
+
+  const mode = cleanText(payload.mode || 'random', 20).toLowerCase();
+  if (!ALLOWED_ROOM_MODES.has(mode)) {
+    return jsonResponse({ ok: false, error: 'Некорректный режим комнаты.' }, 400, origin);
+  }
+
+  let themeId = null;
+  if (payload.themeId !== undefined && payload.themeId !== null && payload.themeId !== '') {
+    const t = cleanText(String(payload.themeId), 64);
+    if (!THEME_ID_RE.test(t)) {
+      return jsonResponse({ ok: false, error: 'Некорректный идентификатор темы.' }, 400, origin);
+    }
+    themeId = t;
+  }
+  const themeTitle = payload.themeTitle ? cleanText(String(payload.themeTitle), 80) : null;
+
+  if (!Array.isArray(payload.questionIds) || payload.questionIds.length !== ROOM_QUESTIONS_COUNT) {
+    return jsonResponse(
+      { ok: false, error: `Комната должна содержать ровно ${ROOM_QUESTIONS_COUNT} вопросов.` },
+      400,
+      origin
+    );
+  }
+
+  const questionIds = [];
+  const seenQ = new Set();
+  for (const rawQ of payload.questionIds) {
+    const qid = typeof rawQ === 'string' ? rawQ.trim() : '';
+    if (!PROMPT_ID_RE.test(qid) || seenQ.has(qid)) {
+      return jsonResponse({ ok: false, error: 'Некорректный или дублирующийся список вопросов.' }, 400, origin);
+    }
+    seenQ.add(qid);
+    questionIds.push(qid);
+  }
+
+  const creatorName = cleanText(payload.creatorName, 24) || 'Капитан';
+  const creatorBuddy = sanitizeBuddyId(payload.creatorBuddy);
+
+  let code = '';
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const candidate = generateRoomCode();
+    const existing = await env.ROOMS_KV.get(`room:${candidate}`).catch(() => null);
+    if (!existing) {
+      code = candidate;
+      break;
+    }
+  }
+  if (!code) {
+    return jsonResponse({ ok: false, error: 'Не удалось сгенерировать код комнаты. Попробуйте снова.' }, 503, origin);
+  }
+
+  const now = Date.now();
+  const room = {
+    code,
+    mode,
+    themeId,
+    themeTitle,
+    questionIds,
+    creatorName,
+    creatorBuddy,
+    createdAt: now,
+    expiresAt: now + ROOM_TTL_SECONDS * 1000,
+    players: [],
+  };
+
+  await env.ROOMS_KV.put(`room:${code}`, JSON.stringify(room), {
+    expirationTtl: ROOM_TTL_SECONDS,
+  });
+
+  return jsonResponse({ ok: true, code, room }, 201, origin);
+}
+
+async function handleGetRoom(request, env, origin, rawCode) {
+  if (!isAllowedOrigin(origin)) {
+    return jsonResponse({ ok: false, error: 'Запрещённый источник запроса.' }, 403, origin);
+  }
+  if (!env.ROOMS_KV) {
+    return jsonResponse({ ok: false, error: 'rooms_kv_not_configured' }, 503, origin);
+  }
+
+  const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+  if (!checkWindowRateLimit('rooms_get', clientIp, ROOM_GET_WINDOW_SEC, ROOM_GET_MAX_REQ)) {
+    return jsonResponse({ ok: false, error: 'Слишком частые запросы.' }, 429, origin);
+  }
+
+  const code = normalizeRoomCode(rawCode);
+  if (!code) {
+    return jsonResponse({ ok: false, error: 'room_not_found' }, 404, origin);
+  }
+
+  const room = await env.ROOMS_KV.get(`room:${code}`, { type: 'json' }).catch(() => null);
+  if (!room || !Array.isArray(room.questionIds)) {
+    return jsonResponse({ ok: false, error: 'room_not_found' }, 404, origin);
+  }
+
+  const sortedPlayers = sortRoomPlayers(room.players);
+  return jsonResponse(
+    {
+      ok: true,
+      code,
+      room: {
+        ...room,
+        players: sortedPlayers,
+      },
+    },
+    200,
+    origin
+  );
+}
+
+async function handleSubmitRoom(request, env, origin, rawCode) {
+  if (!isAllowedOrigin(origin)) {
+    return jsonResponse({ ok: false, error: 'Запрещённый источник запроса.' }, 403, origin);
+  }
+  if (!env.ROOMS_KV) {
+    return jsonResponse({ ok: false, error: 'rooms_kv_not_configured' }, 503, origin);
+  }
+
+  const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+  if (!checkWindowRateLimit('rooms_submit', clientIp, ROOM_SUBMIT_WINDOW_SEC, ROOM_SUBMIT_MAX_REQ)) {
+    return jsonResponse({ ok: false, error: 'Слишком частая отправка результатов.' }, 429, origin);
+  }
+
+  const code = normalizeRoomCode(rawCode);
+  if (!code) {
+    return jsonResponse({ ok: false, error: 'room_not_found' }, 404, origin);
+  }
+
+  const room = await env.ROOMS_KV.get(`room:${code}`, { type: 'json' }).catch(() => null);
+  if (!room || !Array.isArray(room.questionIds)) {
+    return jsonResponse({ ok: false, error: 'room_not_found' }, 404, origin);
+  }
+
+  const parsed = await readJsonWithLimit(request, MAX_ROOM_BODY_BYTES);
+  if (parsed.error) {
+    return jsonResponse({ ok: false, error: parsed.error }, parsed.status, origin);
+  }
+  const payload = parsed.data;
+
+  const playerId = typeof payload.playerId === 'string' ? payload.playerId.trim() : '';
+  if (!PLAYER_ID_RE.test(playerId)) {
+    return jsonResponse({ ok: false, error: 'Некорректный идентификатор игрока.' }, 400, origin);
+  }
+
+  const name = cleanText(payload.name, 24);
+  if (!name) {
+    return jsonResponse({ ok: false, error: 'Укажите имя игрока.' }, 400, origin);
+  }
+
+  const buddyId = sanitizeBuddyId(payload.buddyId);
+  const maxScore = room.questionIds.length * 100;
+  const maxDepth = room.questionIds.length * 1000;
+
+  const score = Number(payload.score);
+  const depth = Number(payload.depth);
+  if (
+    !Number.isFinite(score) || !Number.isInteger(score) || score < 0 || score > maxScore ||
+    !Number.isFinite(depth) || !Number.isInteger(depth) || depth < 0 || depth > maxDepth
+  ) {
+    return jsonResponse({ ok: false, error: 'Некорректные значения очков или глубины.' }, 400, origin);
+  }
+
+  const rounds = sanitizeRounds(payload.rounds, room.questionIds);
+  const players = Array.isArray(room.players) ? room.players.slice() : [];
+  const existingIdx = players.findIndex((p) => p && String(p.playerId) === playerId);
+  const finishedAt = Date.now();
+
+  const entry = {
+    playerId,
+    name,
+    buddyId,
+    score,
+    depth,
+    rounds,
+    finishedAt,
+  };
+
+  if (existingIdx !== -1) {
+    players[existingIdx] = entry;
+  } else {
+    if (players.length >= MAX_ROOM_PLAYERS) {
+      return jsonResponse({ ok: false, error: 'room_full' }, 409, origin);
+    }
+    players.push(entry);
+  }
+
+  const sortedPlayers = sortRoomPlayers(players);
+  const updatedRoom = {
+    ...room,
+    players: sortedPlayers,
+  };
+
+  const remainingTtl = room.expiresAt
+    ? Math.max(60, Math.min(ROOM_TTL_SECONDS, Math.ceil((room.expiresAt - Date.now()) / 1000)))
+    : ROOM_TTL_SECONDS;
+
+  await env.ROOMS_KV.put(`room:${code}`, JSON.stringify(updatedRoom), {
+    expirationTtl: remainingTtl,
+  });
+
+  return jsonResponse({ ok: true, code, room: updatedRoom, players: sortedPlayers }, 200, origin);
 }
 
 export default {
@@ -518,6 +854,20 @@ export default {
       return handleRepliesQuery(request, env, origin);
     }
 
+    if (request.method === 'POST' && url.pathname === '/api/rooms') {
+      return handleCreateRoom(request, env, origin);
+    }
+
+    const submitMatch = url.pathname.match(/^\/api\/rooms\/([^/]+)\/submit$/);
+    if (request.method === 'POST' && submitMatch) {
+      return handleSubmitRoom(request, env, origin, submitMatch[1]);
+    }
+
+    const roomMatch = url.pathname.match(/^\/api\/rooms\/([^/]+)$/);
+    if (request.method === 'GET' && roomMatch) {
+      return handleGetRoom(request, env, origin, roomMatch[1]);
+    }
+
     if (request.method === 'POST' && url.pathname === '/webhook') {
       return handleTelegramWebhook(request, env);
     }
@@ -528,6 +878,7 @@ export default {
           ok: true,
           service: 'krillion-feedback-bot',
           kv: Boolean(env.REPORTS_KV),
+          roomsKv: Boolean(env.ROOMS_KV),
         },
         200,
         origin

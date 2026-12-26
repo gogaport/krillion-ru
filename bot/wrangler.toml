@@ -16,4 +16,14 @@ compatibility_date = "2026-01-01"
 #
 # [[kv_namespaces]]
 # binding = "REPORTS_KV"
-# id = "YOUR_KV_NAMESPACE_ID"
+# id = "YOUR_REPORTS_KV_NAMESPACE_ID"
+
+# KV-хранилище для онлайн-дуэлей и приватных комнат (TTL 7 дней, см. bot/README.md).
+# Создайте namespace командой:
+#   npx wrangler kv namespace create ROOMS_KV
+# и подставьте выданный id ниже перед `npx wrangler deploy`:
+#
+# [[kv_namespaces]]
+# binding = "ROOMS_KV"
+# id = "YOUR_ROOMS_KV_NAMESPACE_ID"
+

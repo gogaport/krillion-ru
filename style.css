@@ -3680,3 +3680,688 @@ html.kb-open .ds-correction {
   100% { transform: scale(3.2); opacity: 0; }
 }
 
+/* ================================================================
+   Archive Calendar, Themed Dives & Online Private Duels / Rooms
+   ================================================================ */
+
+/* Intro & Menu Duel Accent */
+.ds-intro-meta .ds-intro-duel-btn {
+  border-color: rgba(255, 93, 143, 0.58);
+  color: #ffd0df;
+  background: linear-gradient(180deg, rgba(46, 20, 42, 0.88), rgba(20, 10, 26, 0.92));
+}
+
+.ds-intro-meta .ds-intro-duel-btn:hover {
+  border-color: var(--color-lumen-pink);
+  color: #ffffff;
+  box-shadow: 0 2px 0 #040912, inset 0 1px 0 rgba(255, 190, 212, 0.3), 0 0 14px rgba(255, 93, 143, 0.35);
+}
+
+.ds-menu-duel {
+  border-color: rgba(255, 93, 143, 0.5);
+  color: #ffd0df;
+}
+
+.ds-menu-duel:hover {
+  border-color: var(--color-lumen-pink);
+  box-shadow: 0 4px 0 0 #070e1c, 0 0 16px rgba(255, 93, 143, 0.3), inset 0 1px 0 rgba(255, 224, 236, 0.25);
+}
+
+/* Archive Interactive Russian Month Calendar */
+#archive-backdrop .ds-archive-dialog {
+  width: min(100%, 540px);
+}
+
+.ds-cal-summary {
+  margin-top: 12px;
+  padding: 9px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  background: linear-gradient(180deg, rgba(14, 28, 52, 0.9), rgba(8, 17, 34, 0.94));
+  border: 1.5px solid #264066;
+  font-size: 12px;
+  color: #b7cae8;
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-cal-summary b {
+  color: var(--color-lumen-cyan);
+}
+
+.ds-cal-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.ds-cal-nav-btn {
+  width: 36px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(180deg, #162847, #0d192e);
+  border: 1.5px solid #2b4975;
+  box-shadow: 0 2px 0 #050a14;
+  color: var(--color-foam);
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, box-shadow 0.15s, transform 0.1s;
+}
+
+.ds-cal-nav-btn:hover:not(:disabled) {
+  border-color: var(--color-lumen-cyan);
+  color: var(--color-lumen-cyan);
+  box-shadow: 0 2px 0 #050a14, 0 0 10px rgba(77, 227, 255, 0.26);
+}
+
+.ds-cal-nav-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.ds-cal-nav-btn:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+
+.ds-cal-month-label {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f4f9ff;
+  text-align: center;
+}
+
+.ds-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+  margin-top: 10px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--color-drift);
+  text-transform: uppercase;
+}
+
+.ds-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.ds-cal-cell {
+  position: relative;
+  min-height: 56px;
+  padding: 5px 3px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  background: linear-gradient(180deg, rgba(18, 34, 60, 0.86), rgba(9, 18, 34, 0.92));
+  border: 1.5px solid #233c61;
+  box-shadow: 0 2px 0 #060c18;
+  color: var(--color-foam);
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition: border-color 0.14s, background 0.14s, transform 0.1s, box-shadow 0.14s;
+}
+
+.ds-cal-cell.empty {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  cursor: default;
+  pointer-events: none;
+}
+
+.ds-cal-cell.disabled {
+  background: rgba(8, 15, 28, 0.45);
+  border-color: rgba(35, 60, 97, 0.32);
+  box-shadow: none;
+  color: rgba(125, 147, 184, 0.38);
+  cursor: not-allowed;
+}
+
+.ds-cal-cell.past:hover {
+  border-color: var(--color-lumen-cyan);
+  background: linear-gradient(180deg, rgba(26, 48, 84, 0.96), rgba(14, 27, 48, 0.96));
+  box-shadow: 0 2px 0 #060c18, 0 0 12px rgba(77, 227, 255, 0.25);
+}
+
+.ds-cal-cell.past:active,
+.ds-cal-cell.today:active {
+  transform: translateY(1px);
+}
+
+.ds-cal-cell.done {
+  border-color: rgba(77, 227, 255, 0.72);
+  background: linear-gradient(180deg, rgba(18, 52, 74, 0.9), rgba(9, 26, 44, 0.94));
+}
+
+.ds-cal-cell.today {
+  border-color: var(--color-lumen-pink);
+  background: linear-gradient(180deg, rgba(50, 22, 46, 0.9), rgba(20, 11, 28, 0.94));
+  box-shadow: 0 2px 0 #060c18, 0 0 12px rgba(255, 93, 143, 0.25);
+}
+
+.ds-cal-cell.today:hover {
+  border-color: #ff8cb0;
+}
+
+.ds-cal-day {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.ds-cal-dive-num {
+  font-size: 9px;
+  color: var(--color-drift);
+  line-height: 1;
+}
+
+.ds-cal-check {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #4ade80;
+  text-shadow: 0 0 6px rgba(74, 222, 128, 0.65);
+}
+
+.ds-cal-depth {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--tier-krillion);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.ds-cal-today-tag {
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--color-lumen-pink);
+  text-transform: uppercase;
+  line-height: 1;
+}
+
+.ds-cal-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--hairline);
+}
+
+.ds-cal-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 11px;
+  color: var(--color-drift);
+}
+
+.ds-cal-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 4px;
+  vertical-align: -1px;
+  border: 1.5px solid transparent;
+}
+
+.ds-cal-dot.done {
+  background: rgba(77, 227, 255, 0.35);
+  border-color: var(--color-lumen-cyan);
+}
+
+.ds-cal-dot.today {
+  background: rgba(255, 93, 143, 0.35);
+  border-color: var(--color-lumen-pink);
+}
+
+.ds-cal-today-btn {
+  padding: 5px 10px;
+  background: linear-gradient(180deg, #162a4a, #0c182e);
+  border: 1px solid var(--color-lumen-cyan);
+  color: var(--color-lumen-cyan);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+
+.ds-cal-today-btn:hover {
+  background: rgba(77, 227, 255, 0.18);
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(77, 227, 255, 0.25);
+}
+
+/* Themed Dives Modal */
+.ds-themes-dialog {
+  width: min(740px, 94vw);
+}
+
+.ds-themes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.ds-theme-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 13px;
+  background: linear-gradient(180deg, rgba(18, 35, 62, 0.9), rgba(9, 19, 36, 0.95));
+  border: 2px solid color-mix(in srgb, var(--theme-accent, #4de3ff) 42%, #203758);
+  box-shadow: 0 3px 0 0 #060c18, inset 0 1px 0 rgba(230, 241, 255, 0.12);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, transform 0.1s, box-shadow 0.15s, background 0.15s;
+}
+
+.ds-theme-card:hover {
+  border-color: var(--theme-accent, var(--color-lumen-cyan));
+  background: linear-gradient(180deg, rgba(24, 46, 80, 0.96), rgba(12, 24, 46, 0.96));
+  box-shadow: 0 3px 0 0 #060c18, 0 0 18px color-mix(in srgb, var(--theme-accent, #4de3ff) 30%, transparent);
+}
+
+.ds-theme-card:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 0 #060c18;
+}
+
+.ds-theme-card.played {
+  border-color: color-mix(in srgb, var(--theme-accent, #4de3ff) 75%, #ffffff);
+}
+
+.ds-theme-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ds-theme-icon {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.ds-theme-count {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--theme-accent, var(--color-lumen-cyan));
+  background: rgba(5, 10, 20, 0.65);
+  border: 1px solid color-mix(in srgb, var(--theme-accent, #4de3ff) 45%, transparent);
+  padding: 2px 7px;
+  text-transform: uppercase;
+}
+
+.ds-theme-title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: #f4f9ff;
+  line-height: 1.2;
+}
+
+.ds-theme-desc {
+  font-size: 11.5px;
+  line-height: 1.38;
+  color: var(--color-drift);
+  flex: 1;
+}
+
+.ds-theme-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  padding-top: 7px;
+  border-top: 1px dashed rgba(125, 147, 184, 0.22);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-theme-best {
+  font-weight: 700;
+  color: var(--tier-krillion);
+}
+
+.ds-theme-unplayed {
+  color: var(--color-drift);
+}
+
+/* Online Private Duels / Rooms Modal */
+.ds-duel-dialog {
+  width: min(100%, 500px);
+}
+
+.ds-duel-tabs {
+  display: flex;
+  gap: 7px;
+  margin-top: 12px;
+}
+
+.ds-duel-tabs .ds-bug-tab {
+  flex: 1;
+}
+
+.ds-duel-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  margin-top: 14px;
+}
+
+.ds-duel-nick-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ds-duel-buddy-preview {
+  width: 38px;
+  height: 38px;
+  padding: 4px;
+  background: rgba(6, 13, 26, 0.92);
+  border: 1.5px solid #264066;
+  image-rendering: pixelated;
+  flex: none;
+}
+
+.ds-duel-select {
+  cursor: pointer;
+  appearance: auto;
+}
+
+.ds-duel-code-input {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.ds-duel-room-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 13px;
+  background: linear-gradient(180deg, rgba(16, 33, 60, 0.94), rgba(8, 17, 34, 0.96));
+  border: 2px solid rgba(77, 227, 255, 0.55);
+  box-shadow: 0 0 18px rgba(77, 227, 255, 0.16), inset 0 1px 0 rgba(230, 241, 255, 0.16);
+}
+
+.ds-duel-room-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ds-duel-room-eyebrow {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--color-drift);
+  text-transform: uppercase;
+}
+
+.ds-duel-room-code {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  color: var(--color-lumen-cyan);
+  text-shadow: 0 0 16px rgba(77, 227, 255, 0.45);
+  line-height: 1.1;
+  margin-top: 2px;
+}
+
+.ds-duel-room-badges {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+
+.ds-duel-pack-pill {
+  padding: 3px 8px;
+  background: rgba(255, 93, 143, 0.16);
+  border: 1px solid rgba(255, 93, 143, 0.52);
+  color: #ffc2d5;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.ds-duel-meta-pill {
+  font-size: 11.5px;
+  color: var(--color-drift);
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-duel-share-row {
+  display: flex;
+  gap: 7px;
+  align-items: stretch;
+}
+
+.ds-duel-link-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  padding: 7px 10px;
+  color: #b7d7ff;
+  user-select: all;
+}
+
+.ds-duel-copy-btn {
+  flex: none;
+  padding: 7px 11px;
+  background: linear-gradient(180deg, #163052, #0d1d35);
+  border: 1.5px solid var(--color-lumen-cyan);
+  color: var(--color-lumen-cyan);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+
+.ds-duel-copy-btn:hover {
+  background: rgba(77, 227, 255, 0.2);
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(77, 227, 255, 0.3);
+}
+
+.ds-duel-copy-btn.copied {
+  background: var(--color-lumen-cyan);
+  color: #050a14;
+}
+
+.ds-duel-lb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #8fa6cc;
+  text-transform: uppercase;
+  padding-top: 4px;
+  border-top: 1px dashed var(--hairline);
+}
+
+.ds-duel-live-dot {
+  margin-left: 6px;
+  font-size: 10px;
+  color: #4ade80;
+  letter-spacing: 0.08em;
+}
+
+.ds-duel-lb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.ds-duel-lb-empty {
+  padding: 16px 12px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--color-drift);
+  border: 1px dashed rgba(125, 147, 184, 0.25);
+}
+
+.ds-duel-lb-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background: rgba(7, 15, 30, 0.88);
+  border: 1.5px solid #22385c;
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-duel-lb-row.me {
+  border-color: var(--color-lumen-cyan);
+  background: linear-gradient(90deg, rgba(77, 227, 255, 0.16), rgba(14, 32, 58, 0.92));
+  box-shadow: 0 0 14px rgba(77, 227, 255, 0.18);
+}
+
+.ds-duel-lb-row.rank-1 {
+  border-color: rgba(255, 209, 102, 0.72);
+}
+
+.ds-duel-lb-rank {
+  width: 26px;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-drift);
+  flex: none;
+}
+
+.ds-duel-lb-buddy {
+  width: 24px;
+  height: 24px;
+  image-rendering: pixelated;
+  flex: none;
+}
+
+.ds-duel-lb-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ds-duel-lb-name {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  color: #f4f9ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ds-duel-lb-me-tag {
+  margin-left: 5px;
+  padding: 1px 5px;
+  font-family: var(--font-mono-ui);
+  font-size: 9.5px;
+  font-weight: 700;
+  background: rgba(77, 227, 255, 0.2);
+  border: 1px solid rgba(77, 227, 255, 0.55);
+  color: var(--color-lumen-cyan);
+  vertical-align: 1px;
+}
+
+.ds-duel-lb-metrics {
+  text-align: right;
+  flex: none;
+}
+
+.ds-duel-lb-depth {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-lumen-cyan);
+  line-height: 1.1;
+}
+
+.ds-duel-lb-score {
+  font-size: 11px;
+  color: var(--tier-krillion);
+}
+
+/* Live Duel Leaderboard Box inside Done Screen */
+.ds-duel-done-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 13px;
+  background: linear-gradient(180deg, rgba(14, 28, 52, 0.9), rgba(7, 15, 30, 0.94));
+  border: 2px solid rgba(77, 227, 255, 0.42);
+  box-shadow: 0 0 18px rgba(77, 227, 255, 0.14);
+}
+
+.ds-duel-done-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ds-duel-done-code {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--color-lumen-cyan);
+}
+
+@media (max-width: 600px) {
+  .ds-cal-cell { min-height: 48px; padding: 4px 2px 3px; }
+  .ds-cal-day { font-size: 13px; }
+  .ds-cal-depth { font-size: 8.5px; }
+  .ds-duel-room-code { font-size: 24px; }
+  .ds-duel-share-row { flex-direction: column; }
+  .ds-duel-copy-btn { padding: 9px 12px; }
+}
+
+

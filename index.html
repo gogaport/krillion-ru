@@ -13,7 +13,7 @@
   <meta name="theme-color" content="#050a14">
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=2">
   <link rel="alternate icon" href="favicon.ico?v=2">
-  <link rel="stylesheet" href="style.css?v=20261125b">
+  <link rel="stylesheet" href="style.css?v=20261226a">
 </head>
 <body>
   <div id="app" class="ds-root" data-world="ocean" data-phase="intro">
@@ -146,6 +146,8 @@
         <div id="intro-meta" class="ds-intro-meta">
           <span id="intro-dive-num" class="ds-intro-divenum">ПОГРУЖЕНИЕ #125</span>
           <div class="ds-intro-links">
+            <button type="button" data-action="duel" class="ds-intro-duel-btn">ДУЭЛЬ ⚔</button>
+            <button type="button" data-action="themes">ТЕМЫ ◈</button>
             <button type="button" data-action="expeditions">ЭКСПЕДИЦИИ ✦</button>
             <button type="button" data-action="archive">АРХИВ ⟲</button>
             <button type="button" data-action="endless" id="meta-endless-btn">БЕСКОНЕЧНЫЙ ∞</button>
@@ -225,17 +227,25 @@
             <span class="ds-menu-icon">▼</span>
             <span class="ds-menu-lbl">Ежедневное<br>погружение</span>
           </button>
-          <button type="button" class="ds-menu-tile" data-nav="expeditions">
-            <span class="ds-menu-icon">✦</span>
-            <span class="ds-menu-lbl">Экспедиции<br>(16 тем)</span>
+          <button type="button" class="ds-menu-tile ds-menu-duel" data-nav="duel">
+            <span class="ds-menu-icon">⚔</span>
+            <span class="ds-menu-lbl">Комнаты<br>и дуэль</span>
           </button>
-          <button type="button" class="ds-menu-tile" data-nav="endless">
-            <span class="ds-menu-icon">∞</span>
-            <span class="ds-menu-lbl">Бесконечный<br>режим</span>
+          <button type="button" class="ds-menu-tile" data-nav="themes">
+            <span class="ds-menu-icon">◈</span>
+            <span class="ds-menu-lbl">Темы<br>(10 наборов)</span>
           </button>
           <button type="button" class="ds-menu-tile" data-nav="archive">
             <span class="ds-menu-icon">⟲</span>
             <span class="ds-menu-lbl">Архив<br>погружений</span>
+          </button>
+          <button type="button" class="ds-menu-tile" data-nav="expeditions">
+            <span class="ds-menu-icon">✦</span>
+            <span class="ds-menu-lbl">Экспедиции<br>(16 уровней)</span>
+          </button>
+          <button type="button" class="ds-menu-tile" data-nav="endless">
+            <span class="ds-menu-icon">∞</span>
+            <span class="ds-menu-lbl">Бесконечный<br>режим</span>
           </button>
         </nav>
 
@@ -359,20 +369,150 @@
       </div>
     </div>
 
-    <!-- Archive Modal -->
+    <!-- Archive Calendar Modal -->
     <div id="archive-backdrop" class="ds-modal-backdrop" role="presentation" hidden>
-      <div class="ds-dialog" role="dialog" aria-modal="true" aria-labelledby="archive-title">
+      <div class="ds-dialog ds-archive-dialog" role="dialog" aria-modal="true" aria-labelledby="archive-title">
         <div class="ds-dialog-head">
           <div>
-            <p class="ds-dialog-eyebrow">ОКЕАН ПРОДОЛЖАЕТСЯ</p>
+            <p class="ds-dialog-eyebrow">АРХИВ ПРОШЛЫХ ДНЕЙ</p>
             <h2 id="archive-title" class="ds-dialog-title">Архив погружений</h2>
           </div>
           <button type="button" class="ds-dialog-close" data-close-modal aria-label="Закрыть архив">X</button>
         </div>
         <p class="ds-modal-sub">
-          Погружения за последние 14 дней доступны бесплатно и без рекламы. Выберите любой день, чтобы нырнуть:
+          Выберите любую прошедшую дату с запуска игры. Архивные погружения сохраняются отдельно и не влияют на ежедневную серию.
         </p>
-        <div id="archive-grid" class="ds-archive-grid"></div>
+        <div id="archive-summary" class="ds-cal-summary"></div>
+        <div class="ds-cal-nav">
+          <button type="button" id="archive-prev-month" class="ds-cal-nav-btn" aria-label="Предыдущий месяц">←</button>
+          <div id="archive-month-label" class="ds-cal-month-label">Декабрь 2026</div>
+          <button type="button" id="archive-next-month" class="ds-cal-nav-btn" aria-label="Следующий месяц">→</button>
+        </div>
+        <div class="ds-cal-weekdays" aria-hidden="true">
+          <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span>
+        </div>
+        <div id="archive-calendar-grid" class="ds-cal-grid" role="grid" aria-label="Календарь архивных погружений"></div>
+        <div class="ds-cal-footer">
+          <div class="ds-cal-legend">
+            <span><i class="ds-cal-dot done"></i> пройдено</span>
+            <span><i class="ds-cal-dot today"></i> сегодня</span>
+          </div>
+          <button type="button" id="archive-today-btn" class="ds-cal-today-btn">К СЕГОДНЯШНЕМУ ▼</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Themed Dives Modal -->
+    <div id="themes-backdrop" class="ds-modal-backdrop" role="presentation" hidden>
+      <div class="ds-dialog ds-themes-dialog" role="dialog" aria-modal="true" aria-labelledby="themes-title">
+        <div class="ds-dialog-head">
+          <div>
+            <p class="ds-dialog-eyebrow">ТЕМАТИЧЕСКИЕ ПОГРУЖЕНИЯ</p>
+            <h2 id="themes-title" class="ds-dialog-title">Темы</h2>
+          </div>
+          <button type="button" class="ds-dialog-close" data-close-modal aria-label="Закрыть темы">X</button>
+        </div>
+        <p class="ds-modal-sub">
+          Выберите тему — каждый заход собирает 7 случайных вопросов из выбранной категории. Лучшая глубина по каждой теме хранится отдельно.
+        </p>
+        <div id="themes-grid" class="ds-themes-grid"></div>
+      </div>
+    </div>
+
+    <!-- Online Private Duels / Rooms Modal -->
+    <div id="duel-backdrop" class="ds-modal-backdrop" role="presentation" hidden>
+      <div class="ds-dialog ds-duel-dialog" role="dialog" aria-modal="true" aria-labelledby="duel-title">
+        <div class="ds-dialog-head">
+          <div>
+            <p class="ds-dialog-eyebrow">ОНЛАЙН-ДУЭЛЬ · КОМНАТЫ</p>
+            <h2 id="duel-title" class="ds-dialog-title">Комнаты / Дуэль</h2>
+          </div>
+          <button type="button" class="ds-dialog-close" data-close-modal aria-label="Закрыть комнаты">X</button>
+        </div>
+        <p class="ds-modal-sub">
+          Создайте комнату и отправьте ссылку друзьям — все сыграют одинаковые 7 вопросов и сравнят глубину в общей таблице лидеров.
+        </p>
+
+        <div id="duel-tabs" class="ds-duel-tabs" role="tablist" aria-label="Действия с комнатой">
+          <button type="button" id="duel-tab-create" class="ds-bug-tab" role="tab" aria-selected="true" data-duel-tab="create">СОЗДАТЬ</button>
+          <button type="button" id="duel-tab-join" class="ds-bug-tab" role="tab" aria-selected="false" data-duel-tab="join">ВОЙТИ ПО КОДУ</button>
+          <button type="button" id="duel-tab-room" class="ds-bug-tab" role="tab" aria-selected="false" data-duel-tab="room" hidden>
+            КОМНАТА <span id="duel-tab-code" class="ds-bug-tab-badge"></span>
+          </button>
+        </div>
+
+        <!-- Create Room Panel -->
+        <form id="duel-panel-create" class="ds-duel-panel" autocomplete="off">
+          <div class="ds-bug-field">
+            <label class="ds-bug-label" for="duel-create-name">ВАШ НИКНЕЙМ</label>
+            <div class="ds-duel-nick-wrap">
+              <img id="duel-create-buddy-img" class="ds-duel-buddy-preview" src="" alt="">
+              <input id="duel-create-name" class="ds-bug-input" type="text" placeholder="Например: Капитан Немо" maxlength="24">
+            </div>
+          </div>
+
+          <div class="ds-bug-field">
+            <label class="ds-bug-label" for="duel-create-pack">НАБОР ИЗ 7 ВОПРОСОВ</label>
+            <select id="duel-create-pack" class="ds-bug-input ds-duel-select"></select>
+          </div>
+
+          <p id="duel-create-status" class="ds-bug-status" role="status" aria-live="polite" hidden></p>
+
+          <button type="submit" id="duel-create-submit" class="ds-action-btn btn-descend ds-bug-submit">СОЗДАТЬ КОМНАТУ ⚔</button>
+        </form>
+
+        <!-- Join Room Panel -->
+        <form id="duel-panel-join" class="ds-duel-panel" autocomplete="off" hidden>
+          <div class="ds-bug-field">
+            <label class="ds-bug-label" for="duel-join-name">ВАШ НИКНЕЙМ</label>
+            <input id="duel-join-name" class="ds-bug-input" type="text" placeholder="Например: Глубоководный" maxlength="24">
+          </div>
+
+          <div class="ds-bug-field">
+            <label class="ds-bug-label" for="duel-join-code">КОД КОМНАТЫ (6 СИМВОЛОВ)</label>
+            <input id="duel-join-code" class="ds-bug-input ds-duel-code-input" type="text" placeholder="KR7X2M" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false">
+          </div>
+
+          <p id="duel-join-status" class="ds-bug-status" role="status" aria-live="polite" hidden></p>
+
+          <button type="submit" id="duel-join-submit" class="ds-action-btn btn-descend ds-bug-submit">ВОЙТИ В КОМНАТУ →</button>
+        </form>
+
+        <!-- Active Room Lobby / Leaderboard Panel -->
+        <div id="duel-panel-room" class="ds-duel-panel" hidden>
+          <div class="ds-duel-room-card">
+            <div class="ds-duel-room-top">
+              <div>
+                <div class="ds-duel-room-eyebrow">КОД КОМНАТЫ</div>
+                <div id="duel-room-code" class="ds-duel-room-code">------</div>
+              </div>
+              <div class="ds-duel-room-badges">
+                <span id="duel-room-pack" class="ds-duel-pack-pill">Случайный микс</span>
+                <span id="duel-room-meta" class="ds-duel-meta-pill">0 участников</span>
+              </div>
+            </div>
+
+            <div class="ds-duel-share-row">
+              <input id="duel-room-link" class="ds-bug-input ds-duel-link-input" type="text" readonly aria-label="Ссылка на комнату">
+              <button type="button" id="duel-copy-link-btn" class="ds-duel-copy-btn">КОПИРОВАТЬ</button>
+            </div>
+          </div>
+
+          <div id="duel-room-nick-row" class="ds-bug-field">
+            <label class="ds-bug-label" for="duel-room-nick-input">ВАШЕ ИМЯ В ТАБЛИЦЕ ЛИДЕРОВ</label>
+            <input id="duel-room-nick-input" class="ds-bug-input" type="text" placeholder="Введите никнейм перед стартом…" maxlength="24">
+          </div>
+
+          <p id="duel-room-status" class="ds-bug-status" role="status" aria-live="polite" hidden></p>
+
+          <button type="button" id="duel-start-btn" class="ds-action-btn btn-descend ds-bug-submit">▼ НАЧАТЬ ПОГРУЖЕНИЕ ▼</button>
+
+          <div class="ds-duel-lb-head">
+            <span>ТАБЛИЦА ЛИДЕРОВ <span class="ds-duel-live-dot" title="Автообновление каждые 5 сек">● LIVE</span></span>
+            <button type="button" id="duel-refresh-btn" class="ds-bug-refresh-btn">ОБНОВИТЬ ↻</button>
+          </div>
+          <div id="duel-leaderboard" class="ds-duel-lb-list"></div>
+        </div>
       </div>
     </div>
 
@@ -526,7 +666,7 @@
     </div>
   </div>
 
-  <script src="data.js?v=20261215a"></script>
-  <script src="app.js?v=20261125c"></script>
+  <script src="data.js?v=20261226a"></script>
+  <script src="app.js?v=20261226a"></script>
 </body>
 </html>
