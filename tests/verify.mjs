@@ -64,9 +64,9 @@ function makeReq(method, pathname, { body, origin = VALID_ORIGIN, headers = {}, 
   });
 }
 
-test('data.js: every curated theme has >= 7 unique valid question IDs with db files and covers all 285 prompts', () => {
+test('data.js: every curated theme has >= 7 unique valid question IDs with db files and covers all 385 prompts', () => {
   const DATA = loadDataModule();
-  assert.ok(Array.isArray(DATA.PROMPTS) && DATA.PROMPTS.length >= 285, 'Expected PROMPTS to be loaded');
+  assert.ok(Array.isArray(DATA.PROMPTS) && DATA.PROMPTS.length === 385, 'Expected 385 PROMPTS to be loaded');
   assert.ok(Array.isArray(DATA.THEMES) && DATA.THEMES.length >= 7, 'Expected curated THEMES');
 
   const promptIds = new Set(DATA.PROMPTS.map((p) => p.id));

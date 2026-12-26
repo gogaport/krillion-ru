@@ -2067,6 +2067,606 @@
     "text": "Назови тип корабля, судна или лодки (исторический или современный)",
     "count": 224,
     "strictShape": false
+  },
+  {
+    "id": "country-borders-russia",
+    "text": "Назови страну, имеющую сухопутную границу с Россией",
+    "count": 16,
+    "strictShape": false
+  },
+  {
+    "id": "country-borders-china",
+    "text": "Назови страну, имеющую сухопутную границу с Китаем",
+    "count": 14,
+    "strictShape": false
+  },
+  {
+    "id": "country-borders-germany-france",
+    "text": "Назови страну, граничащую с Германией или Францией по суше",
+    "count": 16,
+    "strictShape": false
+  },
+  {
+    "id": "country-mediterranean",
+    "text": "Назови страну, имеющую выход к Средиземному морю",
+    "count": 23,
+    "strictShape": false
+  },
+  {
+    "id": "country-ends-ia",
+    "text": "Назови страну мира, русское название которой заканчивается на «-ия»",
+    "count": 70,
+    "strictShape": true
+  },
+  {
+    "id": "country-eu-member",
+    "text": "Назови государство — член Европейского союза (ЕС)",
+    "count": 27,
+    "strictShape": false
+  },
+  {
+    "id": "country-left-hand-traffic",
+    "text": "Назови страну с левосторонним автомобильным движением",
+    "count": 70,
+    "strictShape": false
+  },
+  {
+    "id": "country-flag-star",
+    "text": "Назови страну, на государственном флаге которой изображена звезда (или звёзды)",
+    "count": 74,
+    "strictShape": false
+  },
+  {
+    "id": "country-spanish-speaking",
+    "text": "Назови страну, где испанский язык является официальным",
+    "count": 21,
+    "strictShape": false
+  },
+  {
+    "id": "country-former-ussr-yugoslavia",
+    "text": "Назови современную страну, образовавшуюся после распада СССР или Югославии",
+    "count": 22,
+    "strictShape": false
+  },
+  {
+    "id": "electronics-component",
+    "text": "Назови электронный компонент или радиодеталь",
+    "count": 68,
+    "strictShape": false
+  },
+  {
+    "id": "chemical-element-one-letter",
+    "text": "Назови химический элемент, символ которого состоит ровно из ОДНОЙ буквы",
+    "count": 14,
+    "strictShape": false
+  },
+  {
+    "id": "solar-system-moon",
+    "text": "Назови естественный спутник планеты (или карликовой планеты) Солнечной системы",
+    "count": 50,
+    "strictShape": false
+  },
+  {
+    "id": "nobel-russian-laureate",
+    "text": "Назови лауреата Нобелевской премии из России или СССР",
+    "count": 32,
+    "strictShape": false
+  },
+  {
+    "id": "russian-ruler-history",
+    "text": "Назови правителя Руси, России, СССР или РФ (князя, царя, императора или главу государства)",
+    "count": 61,
+    "strictShape": false
+  },
+  {
+    "id": "optical-lens-device",
+    "text": "Назови прибор или предмет, в котором используется линза (или объектив)",
+    "count": 69,
+    "strictShape": false
+  },
+  {
+    "id": "measuring-instrument",
+    "text": "Назови измерительный прибор",
+    "count": 87,
+    "strictShape": false
+  },
+  {
+    "id": "human-muscle-named",
+    "text": "Назови мышцу человеческого тела",
+    "count": 67,
+    "strictShape": false
+  },
+  {
+    "id": "ancient-greek-myth-hero",
+    "text": "Назови героя, чудовище или место из древнегреческих мифов (кроме олимпийских богов)",
+    "count": 79,
+    "strictShape": false
+  },
+  {
+    "id": "cosmonaut-astronaut",
+    "text": "Назови космонавта или астронавта (СССР, Россия, США и мир)",
+    "count": 86,
+    "strictShape": false
+  },
+  {
+    "id": "famous-painting",
+    "text": "Назови всемирно известную картину (живопись России или мира)",
+    "count": 92,
+    "strictShape": false
+  },
+  {
+    "id": "new-year-christmas-item",
+    "text": "Назови атрибут, символ или традицию Нового года и Рождества",
+    "count": 67,
+    "strictShape": false
+  },
+  {
+    "id": "pushkin-work",
+    "text": "Назови произведение Александра Сергеевича Пушкина (роман, поэму, повесть, сказку или стихотворение)",
+    "count": 62,
+    "strictShape": false
+  },
+  {
+    "id": "alphabet-script-system",
+    "text": "Назови письменность, алфавит или систему письма мира",
+    "count": 58,
+    "strictShape": false
+  },
+  {
+    "id": "shakespeare-work",
+    "text": "Назови пьесу или произведение Уильяма Шекспира",
+    "count": 43,
+    "strictShape": false
+  },
+  {
+    "id": "famous-sculpture-statue",
+    "text": "Назови известную статую, скульптуру или монумент мира",
+    "count": 59,
+    "strictShape": false
+  },
+  {
+    "id": "russian-folk-craft",
+    "text": "Назови русский народный промысел или вид росписи",
+    "count": 47,
+    "strictShape": false
+  },
+  {
+    "id": "theater-circus-term",
+    "text": "Назови термин, профессию или элемент театра, оперы или цирка",
+    "count": 80,
+    "strictShape": false
+  },
+  {
+    "id": "bible-character-book",
+    "text": "Назови известного персонажа или книгу Библии",
+    "count": 79,
+    "strictShape": false
+  },
+  {
+    "id": "russian-lit-character",
+    "text": "Назови персонажа русской классической литературы",
+    "count": 101,
+    "strictShape": false
+  },
+  {
+    "id": "marvel-mcu-character",
+    "text": "Назови персонажа киновселенной Marvel (MCU)",
+    "count": 90,
+    "strictShape": false
+  },
+  {
+    "id": "pixar-movie-title",
+    "text": "Назови полнометражный мультфильм студии Pixar",
+    "count": 31,
+    "strictShape": false
+  },
+  {
+    "id": "ghibli-miyazaki-movie",
+    "text": "Назови мультфильм студии Ghibli (или Хаяо Миядзаки)",
+    "count": 26,
+    "strictShape": false
+  },
+  {
+    "id": "tarantino-nolan-movie",
+    "text": "Назови фильм Кристофера Нолана или Квентина Тарантино",
+    "count": 23,
+    "strictShape": false
+  },
+  {
+    "id": "gaidai-ryazanov-balabanov",
+    "text": "Назови фильм Леонида Гайдая, Эльдара Рязанова или Алексея Балабанова",
+    "count": 54,
+    "strictShape": false
+  },
+  {
+    "id": "adult-cartoon-character",
+    "text": "Назови персонажа из «Симпсонов», «Футурамы», «Гриффинов», «Южного парка» или «Рика и Морти»",
+    "count": 86,
+    "strictShape": false
+  },
+  {
+    "id": "oscar-best-picture",
+    "text": "Назови фильм, получивший «Оскар» за лучший фильм года",
+    "count": 98,
+    "strictShape": false
+  },
+  {
+    "id": "got-character",
+    "text": "Назови персонажа или великий дом из «Игры престолов» («Песни льда и пламени»)",
+    "count": 83,
+    "strictShape": false
+  },
+  {
+    "id": "streaming-cinema-platform",
+    "text": "Назови стриминговый сервис, онлайн-кинотеатр или видеоплатформу",
+    "count": 61,
+    "strictShape": false
+  },
+  {
+    "id": "disney-classic-movie",
+    "text": "Назови полнометражный мультфильм Walt Disney Animation Studios",
+    "count": 65,
+    "strictShape": false
+  },
+  {
+    "id": "musical-instrument-part",
+    "text": "Назови часть или деталь музыкального инструмента",
+    "count": 64,
+    "strictShape": false
+  },
+  {
+    "id": "music-note-interval-scale",
+    "text": "Назови ноту, музыкальный интервал, лад или знак альтерации",
+    "count": 61,
+    "strictShape": false
+  },
+  {
+    "id": "string-instrument",
+    "text": "Назови струнный музыкальный инструмент",
+    "count": 59,
+    "strictShape": false
+  },
+  {
+    "id": "wind-brass-instrument",
+    "text": "Назови духовой или язычковый музыкальный инструмент",
+    "count": 60,
+    "strictShape": false
+  },
+  {
+    "id": "percussion-instrument",
+    "text": "Назови ударный музыкальный инструмент",
+    "count": 59,
+    "strictShape": false
+  },
+  {
+    "id": "eurovision-winner-country",
+    "text": "Назови страну, которая хотя бы раз побеждала на «Евровидении»",
+    "count": 27,
+    "strictShape": false
+  },
+  {
+    "id": "rock-legends-song",
+    "text": "Назови известную песню The Beatles, Queen, Nirvana или Linkin Park",
+    "count": 86,
+    "strictShape": false
+  },
+  {
+    "id": "russian-rock-band",
+    "text": "Назови известную советскую или российскую рок-группу",
+    "count": 97,
+    "strictShape": false
+  },
+  {
+    "id": "electronic-music-subgenre",
+    "text": "Назови направление или поджанр электронной музыки",
+    "count": 75,
+    "strictShape": false
+  },
+  {
+    "id": "world-rap-artist",
+    "text": "Назови известного зарубежного рэпера или хип-хоп исполнителя",
+    "count": 106,
+    "strictShape": false
+  },
+  {
+    "id": "pc-port-connector",
+    "text": "Назови компьютерный или аудио/видео разъём, порт или интерфейс",
+    "count": 69,
+    "strictShape": false
+  },
+  {
+    "id": "linux-distro",
+    "text": "Назови дистрибутив Linux",
+    "count": 70,
+    "strictShape": false
+  },
+  {
+    "id": "keyboard-special-key",
+    "text": "Назови специальную (не буквенную и не цифровую) клавишу на клавиатуре ПК",
+    "count": 41,
+    "strictShape": false
+  },
+  {
+    "id": "network-protocol-standard",
+    "text": "Назови сетевой протокол или стандарт беспроводной связи",
+    "count": 80,
+    "strictShape": false
+  },
+  {
+    "id": "ai-model-service",
+    "text": "Назови нейросеть, ИИ-модель или AI-сервис",
+    "count": 70,
+    "strictShape": false
+  },
+  {
+    "id": "valve-game-universe",
+    "text": "Назови игру студии Valve или персонажа / предмет / локацию из Half-Life и Portal",
+    "count": 63,
+    "strictShape": false
+  },
+  {
+    "id": "console-exclusive-series",
+    "text": "Назови культовую серию игр Nintendo, PlayStation или Xbox",
+    "count": 68,
+    "strictShape": false
+  },
+  {
+    "id": "pc-cpu-gpu-lineup",
+    "text": "Назови линейку или модель процессора, видеокарты или мобильного чипа",
+    "count": 93,
+    "strictShape": false
+  },
+  {
+    "id": "database-cloud-devops",
+    "text": "Назови базу данных, облачную платформу или инструмент разработки / DevOps",
+    "count": 89,
+    "strictShape": false
+  },
+  {
+    "id": "esports-org-team",
+    "text": "Назови известную киберспортивную команду или организацию",
+    "count": 89,
+    "strictShape": false
+  },
+  {
+    "id": "australia-marsupial-animal",
+    "text": "Назови сумчатое животное или эндемика Австралии и Новой Зеландии",
+    "count": 49,
+    "strictShape": false
+  },
+  {
+    "id": "shark-whale-dolphin",
+    "text": "Назови вид кита, дельфина или акулы",
+    "count": 56,
+    "strictShape": false
+  },
+  {
+    "id": "polar-arctic-animal",
+    "text": "Назови животное Арктики, тундры или Антарктиды",
+    "count": 49,
+    "strictShape": false
+  },
+  {
+    "id": "striped-spotted-animal",
+    "text": "Назови животное с полосками или пятнами на теле",
+    "count": 62,
+    "strictShape": false
+  },
+  {
+    "id": "bird-of-prey",
+    "text": "Назови хищную птицу (дневную или сову)",
+    "count": 53,
+    "strictShape": false
+  },
+  {
+    "id": "flightless-bird",
+    "text": "Назови нелетающую птицу (современную или вымершую)",
+    "count": 30,
+    "strictShape": false
+  },
+  {
+    "id": "african-savanna-animal",
+    "text": "Назови дикое животное африканской саванны",
+    "count": 52,
+    "strictShape": false
+  },
+  {
+    "id": "rodent-lagomorph",
+    "text": "Назови грызуна или зайцеобразного",
+    "count": 46,
+    "strictShape": false
+  },
+  {
+    "id": "medicinal-wild-herb",
+    "text": "Назови лекарственное или полевое растение / траву (не дерево)",
+    "count": 74,
+    "strictShape": false
+  },
+  {
+    "id": "natural-disaster",
+    "text": "Назови стихийное бедствие или природную катастрофу",
+    "count": 43,
+    "strictShape": false
+  },
+  {
+    "id": "world-cup-euro-winner",
+    "text": "Назови сборную (страну), выигрывавшую Чемпионат мира или Чемпионат Европы по футболу",
+    "count": 14,
+    "strictShape": false
+  },
+  {
+    "id": "winter-olympic-sport",
+    "text": "Назови зимний вид спорта (олимпийский или классический)",
+    "count": 39,
+    "strictShape": false
+  },
+  {
+    "id": "athletics-swimming-event",
+    "text": "Назови дисциплину лёгкой атлетики или плавания",
+    "count": 42,
+    "strictShape": false
+  },
+  {
+    "id": "poker-hand-term",
+    "text": "Назови комбинацию или термин из покера",
+    "count": 66,
+    "strictShape": false
+  },
+  {
+    "id": "football-position-term",
+    "text": "Назови амплуа, нарушение или футбольный термин",
+    "count": 68,
+    "strictShape": false
+  },
+  {
+    "id": "f1-circuit-driver",
+    "text": "Назови трассу или известного пилота Формулы-1",
+    "count": 78,
+    "strictShape": false
+  },
+  {
+    "id": "billiards-bowling-darts",
+    "text": "Назови термин, элемент или разновидность бильярда, боулинга или дартса",
+    "count": 61,
+    "strictShape": false
+  },
+  {
+    "id": "gym-equipment",
+    "text": "Назови тренажёр или снаряд в тренажёрном зале (не упражнение)",
+    "count": 52,
+    "strictShape": false
+  },
+  {
+    "id": "sport-trophy-tournament",
+    "text": "Назови крупный мировой спортивный турнир, лигу или кубок",
+    "count": 59,
+    "strictShape": false
+  },
+  {
+    "id": "water-sport",
+    "text": "Назови водный вид спорта (на воде или под водой)",
+    "count": 36,
+    "strictShape": false
+  },
+  {
+    "id": "russian-traditional-dish",
+    "text": "Назови традиционное блюдо или напиток русской кухни",
+    "count": 75,
+    "strictShape": false
+  },
+  {
+    "id": "italian-dish",
+    "text": "Назови блюдо или десерт итальянской кухни (кроме названий видов пасты)",
+    "count": 63,
+    "strictShape": false
+  },
+  {
+    "id": "sushi-roll-japanese",
+    "text": "Назови ролл, вид суши или позицию из меню суши-бара",
+    "count": 64,
+    "strictShape": false
+  },
+  {
+    "id": "chocolate-candy-bar",
+    "text": "Назови известный шоколадный батончик, марку шоколада или конфет",
+    "count": 81,
+    "strictShape": false
+  },
+  {
+    "id": "edible-seafood-fish",
+    "text": "Назови съедобную морскую рыбу или морепродукт (не пресноводную рыбу)",
+    "count": 69,
+    "strictShape": false
+  },
+  {
+    "id": "famous-cake",
+    "text": "Назови известный торт (российский или мировой)",
+    "count": 57,
+    "strictShape": false
+  },
+  {
+    "id": "wine-grape-variety",
+    "text": "Назови сорт винограда (винный или столовый)",
+    "count": 61,
+    "strictShape": false
+  },
+  {
+    "id": "kitchen-appliance",
+    "text": "Назови бытовой кухонный электроприбор",
+    "count": 54,
+    "strictShape": false
+  },
+  {
+    "id": "streetfood-fastfood-dish",
+    "text": "Назови популярный бургер, сэндвич или блюдо стритфуда / фастфуда",
+    "count": 61,
+    "strictShape": false
+  },
+  {
+    "id": "non-alcoholic-drink",
+    "text": "Назови безалкогольный напиток (кроме сортов чая и кофейных напитков)",
+    "count": 63,
+    "strictShape": false
+  },
+  {
+    "id": "laundry-cleaning-item",
+    "text": "Назови предмет или средство для стирки, глажки или уборки дома",
+    "count": 57,
+    "strictShape": false
+  },
+  {
+    "id": "pet-supply-item",
+    "text": "Назови товар, аксессуар или вещь для домашних животных",
+    "count": 62,
+    "strictShape": false
+  },
+  {
+    "id": "car-body-style",
+    "text": "Назови тип кузова автомобиля",
+    "count": 32,
+    "strictShape": false
+  },
+  {
+    "id": "official-document-id",
+    "text": "Назови официальный документ, удостоверение или справку",
+    "count": 61,
+    "strictShape": false
+  },
+  {
+    "id": "shoe-footwear-type",
+    "text": "Назови вид обуви",
+    "count": 60,
+    "strictShape": false
+  },
+  {
+    "id": "hat-headwear-type",
+    "text": "Назови вид головного убора",
+    "count": 61,
+    "strictShape": false
+  },
+  {
+    "id": "house-room-zone",
+    "text": "Назови комнату, помещение или зону в доме / квартире",
+    "count": 50,
+    "strictShape": false
+  },
+  {
+    "id": "pocket-bag-edc",
+    "text": "Назови вещь, которую люди обычно носят с собой в кармане, сумке или рюкзаке",
+    "count": 61,
+    "strictShape": false
+  },
+  {
+    "id": "salon-beauty-procedure",
+    "text": "Назови процедуру в салоне красоты, барбершопе или у косметолога",
+    "count": 61,
+    "strictShape": false
+  },
+  {
+    "id": "wedding-attribute-tradition",
+    "text": "Назови атрибут, роль или традицию свадьбы",
+    "count": 61,
+    "strictShape": false
   }
 ].map((p) => Object.assign(p, { answers: null }));
 
@@ -2437,7 +3037,7 @@
     return getEpochDeck(epoch).slice(dayInEpoch * 7, dayInEpoch * 7 + 7);
   }
 
-  // Curated Themed Dives covering all 285 prompts (shuffled 7-question runs per theme)
+  // Curated Themed Dives covering all 385 prompts (shuffled 7-question runs per theme)
   const THEMES = [
     {
       id: 'cinema-tv',
@@ -2454,7 +3054,10 @@
         'movie-genre', 'ru-cartoon-char', 'film-studio-award', 'cinema-term-role',
         'movie-franchise', 'tv-series-char', 'tv-show-90s-2000s', 'nostalgia-cartoon-series-90s',
         'tv-game-show', 'movie-quote-ru', 'masked-character', 'fictional-detective',
-        'superhero-team', 'comic-hero-villain', 'scifi-universe-ship'
+        'superhero-team', 'comic-hero-villain', 'scifi-universe-ship',
+        'marvel-mcu-character', 'pixar-movie-title', 'ghibli-miyazaki-movie', 'tarantino-nolan-movie',
+        'gaidai-ryazanov-balabanov', 'adult-cartoon-character', 'oscar-best-picture', 'got-character',
+        'streaming-cinema-platform', 'disney-classic-movie'
       ]
     },
     {
@@ -2468,7 +3071,10 @@
         'musical-instrument', 'music-genre', 'rock-pop-band', 'cis-music-artist',
         'classical-composer', 'dance-style', 'music-term', 'famous-singer-solo',
         'music-album-classic', 'soundtrack-composer-ost', 'concert-audio-gear', 'famous-song-title',
-        'music-fest-award', 'musical-note-chord'
+        'music-fest-award', 'musical-note-chord',
+        'musical-instrument-part', 'music-note-interval-scale', 'string-instrument', 'wind-brass-instrument',
+        'percussion-instrument', 'eurovision-winner-country', 'rock-legends-song', 'russian-rock-band',
+        'electronic-music-subgenre', 'world-rap-artist'
       ]
     },
     {
@@ -2488,7 +3094,10 @@
         'country-no-a', 'olympic-host-city', 'world-museum', 'russia-river',
         'world-airport', 'famous-square', 'island-country', 'world-national-park',
         'airport-plane-item', 'beach-item', 'camping-picnic-item', 'hotel-forgotten',
-        'transport-vehicle', 'ship-boat-type'
+        'transport-vehicle', 'ship-boat-type',
+        'country-borders-russia', 'country-borders-china', 'country-borders-germany-france', 'country-mediterranean',
+        'country-ends-ia', 'country-eu-member', 'country-left-hand-traffic', 'country-flag-star',
+        'country-spanish-speaking', 'country-former-ussr-yugoslavia'
       ]
     },
     {
@@ -2507,7 +3116,10 @@
         'ancient-wonder-ruin', 'great-invention', 'historical-dynasty-order', 'explorer-traveler',
         'math-term-theorem', 'biology-cell-term', 'castle-part', 'body-auto-action',
         'human-eye-part', 'metal-alloy', 'prehistoric-epoch', 'human-sense-reflex',
-        'unit-of-time', 'school-subject', 'light-source'
+        'unit-of-time', 'school-subject', 'light-source',
+        'electronics-component', 'chemical-element-one-letter', 'solar-system-moon', 'nobel-russian-laureate',
+        'russian-ruler-history', 'optical-lens-device', 'measuring-instrument', 'human-muscle-named',
+        'ancient-greek-myth-hero', 'cosmonaut-astronaut'
       ]
     },
     {
@@ -2523,7 +3135,10 @@
         'dinosaur-prehistoric', 'cat-breed', 'insect-bug', 'weather-phenomenon',
         'snake-reptile', 'freshwater-fish', 'horse-breed', 'animal-nature-sound',
         'venomous-toxic', 'primate-monkey', 'wild-cat-predator', 'farm-animal',
-        'cloud-type', 'plant-houseplant', 'dog-working-role'
+        'cloud-type', 'plant-houseplant', 'dog-working-role',
+        'australia-marsupial-animal', 'shark-whale-dolphin', 'polar-arctic-animal', 'striped-spotted-animal',
+        'bird-of-prey', 'flightless-bird', 'african-savanna-animal', 'rodent-lagomorph',
+        'medicinal-wild-herb', 'natural-disaster'
       ]
     },
     {
@@ -2542,7 +3157,10 @@
         'fictional-weapon', 'foreign-greeting-phrase', 'national-costume-item', 'world-folk-festival',
         'proverb-idiom-ru', 'famous-author', 'grammar-ru-term', 'holiday-tradition',
         'tarot-card', 'book-bestseller-ru', 'word-starts-ends-vowel', 'word-no-e-a',
-        'color-in-name', 'color-shade'
+        'color-in-name', 'color-shade',
+        'famous-painting', 'new-year-christmas-item', 'pushkin-work', 'alphabet-script-system',
+        'shakespeare-work', 'famous-sculpture-statue', 'russian-folk-craft', 'theater-circus-term',
+        'bible-character-book', 'russian-lit-character'
       ]
     },
     {
@@ -2560,7 +3178,10 @@
         'internet-meme', 'witcher-skyrim', 'it-network-term', 'gamer-internet-slang',
         'gta-rdr-entity', 'rpg-tabletop-term', 'crypto-tech-company', 'retro-gadget-90s',
         'old-internet-2000s', 'web-browser', 'operating-system', 'computer-component',
-        'dota-lol-hero'
+        'dota-lol-hero',
+        'pc-port-connector', 'linux-distro', 'keyboard-special-key', 'network-protocol-standard',
+        'ai-model-service', 'valve-game-universe', 'console-exclusive-series', 'pc-cpu-gpu-lineup',
+        'database-cloud-devops', 'esports-org-team'
       ]
     },
     {
@@ -2574,7 +3195,10 @@
         'board-game', 'sport-no-ball', 'martial-art', 'childhood-toy-game',
         'sports-gear', 'football-club', 'ball-sport', 'hockey-nba-f1-team',
         'workout-exercise', 'hobby-activity', 'famous-athlete', 'board-sport',
-        'card-game', 'chess-term', 'knot-type'
+        'card-game', 'chess-term', 'knot-type',
+        'world-cup-euro-winner', 'winter-olympic-sport', 'athletics-swimming-event', 'poker-hand-term',
+        'football-position-term', 'f1-circuit-driver', 'billiards-bowling-darts', 'gym-equipment',
+        'sport-trophy-tournament', 'water-sport'
       ]
     },
     {
@@ -2592,7 +3216,10 @@
         'fastfood-chain', 'grain-porridge', 'asian-dish', 'tea-infusion',
         'caucasus-oriental-dish', 'alcohol-style', 'pizza-topping', 'cooking-method',
         'breakfast-egg-dish', 'food-drink-brand', 'nostalgia-snack-90s', 'coffee-drink',
-        'milk-dairy', 'ice-cream-flavor', 'kitchen-spice-mix'
+        'milk-dairy', 'ice-cream-flavor', 'kitchen-spice-mix',
+        'russian-traditional-dish', 'italian-dish', 'sushi-roll-japanese', 'chocolate-candy-bar',
+        'edible-seafood-fish', 'famous-cake', 'wine-grape-variety', 'kitchen-appliance',
+        'streetfood-fastfood-dish', 'non-alcoholic-drink'
       ]
     },
     {
@@ -2611,7 +3238,10 @@
         'car-part', 'lateness-excuse', 'popular-gift', 'building-type',
         'finance-econ-term', 'retail-marketplace-bank', 'airline-delivery-brand', 'luxury-watch-perfume',
         'business-job-role', 'ussr-everyday-item', 'school-90s-childhood', 'billionaire-tycoon',
-        'bathroom-item', 'repair-job', 'road-sign-term'
+        'bathroom-item', 'repair-job', 'road-sign-term',
+        'laundry-cleaning-item', 'pet-supply-item', 'car-body-style', 'official-document-id',
+        'shoe-footwear-type', 'hat-headwear-type', 'house-room-zone', 'pocket-bag-edc',
+        'salon-beauty-procedure', 'wedding-attribute-tradition'
       ]
     }
   ];
