@@ -2635,7 +2635,7 @@
   {
     "id": "shoe-footwear-type",
     "text": "Назови вид обуви",
-    "count": 60,
+    "count": 103,
     "strictShape": false
   },
   {
@@ -2678,7 +2678,7 @@
 
   function fetchChunkWithRetry(promptId, attempt = 0) {
     const opts = attempt > 0 ? { cache: 'reload' } : undefined;
-    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261227e`, opts)
+    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261227f`, opts)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status} for ${promptId}`);
         return res.json();
