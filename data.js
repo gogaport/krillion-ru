@@ -1507,7 +1507,7 @@
   {
     "id": "gamer-internet-slang",
     "text": "Назови популярное геймерское или интернет-сленговое слово",
-    "count": 202,
+    "count": 254,
     "strictShape": false
   },
   {
@@ -1855,7 +1855,7 @@
   {
     "id": "world-museum",
     "text": "Назови известный музей или картинную галерею мира",
-    "count": 100,
+    "count": 149,
     "strictShape": false
   },
   {
@@ -2678,7 +2678,7 @@
 
   function fetchChunkWithRetry(promptId, attempt = 0) {
     const opts = attempt > 0 ? { cache: 'reload' } : undefined;
-    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261227d`, opts)
+    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261227e`, opts)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status} for ${promptId}`);
         return res.json();
