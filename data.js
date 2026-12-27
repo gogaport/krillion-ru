@@ -1273,7 +1273,7 @@
   {
     "id": "file-extension",
     "text": "Назови формат файла или компьютерное расширение (например: PDF, MP3)",
-    "count": 182,
+    "count": 242,
     "strictShape": false
   },
   {
@@ -2678,7 +2678,7 @@
 
   function fetchChunkWithRetry(promptId, attempt = 0) {
     const opts = attempt > 0 ? { cache: 'reload' } : undefined;
-    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261227a`, opts)
+    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261227b`, opts)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status} for ${promptId}`);
         return res.json();
