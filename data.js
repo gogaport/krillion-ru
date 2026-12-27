@@ -1429,7 +1429,7 @@
   {
     "id": "light-source",
     "text": "Назови природный или искусственный источник света",
-    "count": 128,
+    "count": 159,
     "strictShape": false
   },
   {
@@ -2678,7 +2678,7 @@
 
   function fetchChunkWithRetry(promptId, attempt = 0) {
     const opts = attempt > 0 ? { cache: 'reload' } : undefined;
-    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261227c`, opts)
+    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261227d`, opts)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status} for ${promptId}`);
         return res.json();
