@@ -3045,15 +3045,6 @@
     roundLayerEl.appendChild(banner);
 
     const isLastDaily = session.mode !== 'endless' && session.roundIndex === 6;
-    if (session.mode === 'duel' && session.duelRoom && !isLastDaily) {
-      reportDuelPresence(
-        session.duelRoom.code,
-        'playing',
-        Math.min(7, session.roundIndex + 2),
-        session.results.length,
-        { render: false }
-      );
-    }
     nextBtn.textContent = isLastDaily ? 'ВСПЛЫТЬ ▲' : `К ВОПРОСУ ${session.roundIndex + 2} →`;
     nextSurfaceBtn.hidden = session.mode !== 'endless';
     nextWrapEl.classList.add('visible');
@@ -4859,9 +4850,12 @@
 
   // ---------------- Online Private Duels / Rooms ----------------
   const ROOMS_API_BASE = FEEDBACK_ENDPOINT.replace(/\/feedback\/?$/, '/api/rooms');
-  const DUEL_POLL_MS = 3500;
+  const DUEL_POLL_ACTIVE_MS = 6000;
+  const DUEL_POLL_IDLE_MS = 20000;
+  const DUEL_POLL_MAX_MS = 15 * 60 * 1000;
   let activeDuelRoom = null;
   let duelPollTimer = null;
+  let duelPollStartedAt = 0;
   let activeDuelTab = 'create';
   const expandedDuelPlayerIds = new Set();
 
@@ -4893,8 +4887,14 @@
 
   function formatDuelError(status, data) {
     const code = data && typeof data.error === 'string' ? data.error : '';
-    if (status === 503 || code === 'rooms_kv_not_configured') {
+    if (code === 'kv_quota_exceeded') {
+      return 'Дневной лимит хранилища онлайн-комнат исчерпан — он обновится в 00:00 UTC. Одиночные режимы работают без ограничений!';
+    }
+    if (code === 'rooms_kv_not_configured' || (status === 503 && !code)) {
       return 'Онлайн-комнаты пока не активированы на сервере (нужно подключить ROOMS_KV в Cloudflare Worker — см. bot/README.md).';
+    }
+    if (status === 503) {
+      return 'Сервер комнат временно перегружен. Попробуйте чуть позже.';
     }
     if (code === 'room_not_found') {
       return 'Комната с таким кодом не найдена или её срок хранения (7 дней) истёк.';
@@ -5196,25 +5196,46 @@
 
   function stopDuelPolling() {
     if (duelPollTimer) {
-      clearInterval(duelPollTimer);
+      clearTimeout(duelPollTimer);
       duelPollTimer = null;
     }
+  }
+
+  function getNextDuelPollDelay() {
+    const room = activeDuelRoom;
+    const players = Array.isArray(room?.players) ? room.players : [];
+    const hasActive = players.some((p) => {
+      const s = getDuelPlayerStatus(p);
+      return s === 'playing' || s === 'lobby';
+    });
+    return hasActive ? DUEL_POLL_ACTIVE_MS : DUEL_POLL_IDLE_MS;
   }
 
   function startDuelPolling(code) {
     stopDuelPolling();
     if (!code) return;
-    duelPollTimer = setInterval(() => {
-      if (document.hidden) return;
-      const duelBd = document.getElementById('duel-backdrop');
-      const modalRoomVisible = duelBd && !duelBd.hidden && activeDuelTab === 'room';
-      const doneRoomVisible = session.phase === 'done' && session.mode === 'duel' && session.duelRoom && session.duelRoom.code === code;
-      if (!modalRoomVisible && !doneRoomVisible) {
-        stopDuelPolling();
-        return;
-      }
-      refreshActiveDuelRoom(code, false);
-    }, DUEL_POLL_MS);
+    duelPollStartedAt = Date.now();
+
+    const schedule = () => {
+      duelPollTimer = setTimeout(async () => {
+        duelPollTimer = null;
+        if (Date.now() - duelPollStartedAt > DUEL_POLL_MAX_MS) {
+          return;
+        }
+        const duelBd = document.getElementById('duel-backdrop');
+        const modalRoomVisible = duelBd && !duelBd.hidden && activeDuelTab === 'room';
+        const doneRoomVisible = session.phase === 'done' && session.mode === 'duel' && session.duelRoom && session.duelRoom.code === code;
+        if (!modalRoomVisible && !doneRoomVisible) {
+          return;
+        }
+        if (!document.hidden) {
+          await refreshActiveDuelRoom(code, false);
+        }
+        schedule();
+      }, getNextDuelPollDelay());
+    };
+
+    schedule();
   }
 
   async function reportDuelPresence(code, status, currentRound = 0, answeredCount = 0, opts = {}) {
@@ -5348,8 +5369,18 @@
       setDuelStatus('duel-room-status', '', '');
       renderActiveDuelRoomViews();
       setDuelTab('room');
-      // Immediately register presence in the room so the host & other players see us join!
-      reportDuelPresence(code, 'lobby', 0, 0, { render: true });
+      // Register presence only if we're not yet in the room (or profile changed) to save KV writes.
+      const existingMe = Array.isArray(data.room.players)
+        ? data.room.players.find((p) => p && p.playerId === appState.playerId)
+        : null;
+      const myName = appState.playerName || 'Гость';
+      const myBuddy = appState.buddyId || 'krillion';
+      const needsLobbyPresence = !existingMe ||
+        (appState.playerName && existingMe.name !== myName) ||
+        existingMe.buddyId !== myBuddy;
+      if (needsLobbyPresence) {
+        reportDuelPresence(code, 'lobby', 0, 0, { render: true });
+      }
       if (opts.fromUrl && !appState.playerName) {
         const nickInp = document.getElementById('duel-room-nick-input');
         if (nickInp) setTimeout(() => nickInp.focus(), 80);

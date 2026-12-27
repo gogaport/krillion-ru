@@ -37,6 +37,8 @@ const MAX_ROOM_BODY_BYTES = 16 * 1024;
 const MAX_WEBHOOK_BODY_BYTES = 64 * 1024;
 const recentByKey = new Map();
 const windowCountsByKey = new Map();
+const liveProgressByRoom = new Map();
+const LIVE_PROGRESS_TTL_SEC = 600;
 
 // Время хранения обращений и ответов в KV — 90 дней
 const REPORT_TTL_SECONDS = 90 * 24 * 60 * 60;
@@ -197,6 +199,135 @@ async function checkRateLimit(bucket, ip, windowSec) {
   return true;
 }
 
+function isKvQuotaError(err) {
+  const msg = String(err?.message || err || '').toLowerCase();
+  return msg.includes('limit') || msg.includes('quota') || msg.includes('exceeded') || msg.includes('429');
+}
+
+async function safeKvPut(kv, key, value, opts) {
+  try {
+    await kv.put(key, value, opts);
+    return { ok: true, quotaExceeded: false };
+  } catch (err) {
+    return { ok: false, quotaExceeded: isKvQuotaError(err), error: err };
+  }
+}
+
+function liveProgressCacheReq(roomCode, playerId) {
+  return new Request(`https://live-progress.internal/${encodeURIComponent(roomCode)}/${encodeURIComponent(playerId)}`);
+}
+
+async function setLiveProgress(roomCode, playerId, progress) {
+  const key = `${roomCode}:${playerId}`;
+  const now = Date.now();
+  const entry = {
+    currentRound: Number(progress.currentRound) || 1,
+    answeredCount: Number(progress.answeredCount) || 0,
+    updatedAt: Number(progress.updatedAt) || now,
+  };
+  liveProgressByRoom.set(key, entry);
+  if (liveProgressByRoom.size > 500) {
+    const cutoff = now - LIVE_PROGRESS_TTL_SEC * 1000;
+    for (const [k, v] of liveProgressByRoom) {
+      if ((v?.updatedAt || 0) < cutoff) liveProgressByRoom.delete(k);
+    }
+  }
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  if (cache) {
+    try {
+      await cache.put(
+        liveProgressCacheReq(roomCode, playerId),
+        new Response(JSON.stringify(entry), {
+          headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': `max-age=${LIVE_PROGRESS_TTL_SEC}`,
+          },
+        })
+      );
+    } catch {
+      // Best-effort edge cache; isolate Map already holds the latest value.
+    }
+  }
+}
+
+async function getLiveProgress(roomCode, playerId) {
+  const key = `${roomCode}:${playerId}`;
+  const now = Date.now();
+  const cutoff = now - LIVE_PROGRESS_TTL_SEC * 1000;
+  let mem = liveProgressByRoom.get(key) || null;
+  if (mem && (mem.updatedAt || 0) < cutoff) {
+    liveProgressByRoom.delete(key);
+    mem = null;
+  }
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  if (cache) {
+    try {
+      const hit = await cache.match(liveProgressCacheReq(roomCode, playerId));
+      if (hit) {
+        const cached = await hit.json().catch(() => null);
+        if (cached && (cached.updatedAt || 0) >= cutoff) {
+          if (!mem || (cached.updatedAt || 0) > (mem.updatedAt || 0)) {
+            liveProgressByRoom.set(key, cached);
+            return cached;
+          }
+        }
+      }
+    } catch {
+      // Ignore Cache API errors.
+    }
+  }
+  return mem;
+}
+
+async function clearLiveProgress(roomCode, playerId) {
+  liveProgressByRoom.delete(`${roomCode}:${playerId}`);
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  if (cache) {
+    try {
+      await cache.delete(liveProgressCacheReq(roomCode, playerId));
+    } catch {
+      // Ignore Cache API errors.
+    }
+  }
+}
+
+async function overlayLiveProgress(room) {
+  if (!room || !room.code || !Array.isArray(room.players) || room.players.length === 0) {
+    return room;
+  }
+  const playingIndices = [];
+  for (let i = 0; i < room.players.length; i++) {
+    const p = room.players[i];
+    if (p && normalizePlayerStatus(p) === 'playing' && p.playerId) {
+      playingIndices.push(i);
+    }
+  }
+  if (playingIndices.length === 0) return room;
+
+  const updates = await Promise.all(
+    playingIndices.map((idx) => getLiveProgress(room.code, String(room.players[idx].playerId)))
+  );
+
+  let changed = false;
+  const players = room.players.slice();
+  for (let j = 0; j < playingIndices.length; j++) {
+    const prog = updates[j];
+    if (!prog) continue;
+    const idx = playingIndices[j];
+    const p = players[idx];
+    if ((prog.updatedAt || 0) >= (Number(p.updatedAt) || 0)) {
+      players[idx] = {
+        ...p,
+        currentRound: prog.currentRound,
+        answeredCount: prog.answeredCount,
+        updatedAt: prog.updatedAt,
+      };
+      changed = true;
+    }
+  }
+  return changed ? { ...room, players } : room;
+}
+
 async function sendTelegramMessage(env, chatId, htmlText, extra = {}) {
   const url = `https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`;
   const resp = await fetch(url, {
@@ -305,6 +436,7 @@ async function handleFeedback(request, env, origin) {
   }
 
   const tgMsgId = tgResult.result?.message_id;
+  let repliesSaved = false;
   if (env.REPORTS_KV && tgMsgId) {
     const record = {
       id: reportId,
@@ -316,17 +448,18 @@ async function handleFeedback(request, env, origin) {
       replies: [],
     };
     const kvOpts = { expirationTtl: REPORT_TTL_SECONDS };
-    await Promise.all([
-      env.REPORTS_KV.put(`rep:${reportId}`, JSON.stringify(record), kvOpts),
-      env.REPORTS_KV.put(`msg:${tgMsgId}`, JSON.stringify({ reportId }), kvOpts),
+    const [repRes, msgRes] = await Promise.all([
+      safeKvPut(env.REPORTS_KV, `rep:${reportId}`, JSON.stringify(record), kvOpts),
+      safeKvPut(env.REPORTS_KV, `msg:${tgMsgId}`, JSON.stringify({ reportId }), kvOpts),
     ]);
+    repliesSaved = repRes.ok && msgRes.ok;
   }
 
   return jsonResponse(
     {
       ok: true,
       reportId,
-      repliesEnabled: Boolean(env.REPORTS_KV),
+      repliesEnabled: Boolean(env.REPORTS_KV && repliesSaved),
     },
     200,
     origin
@@ -459,10 +592,19 @@ async function handleAdminReply(env, message, isEdited) {
   }
 
   const kvOpts = { expirationTtl: REPORT_TTL_SECONDS };
-  await Promise.all([
-    env.REPORTS_KV.put(`rep:${link.reportId}`, JSON.stringify(record), kvOpts),
-    env.REPORTS_KV.put(`msg:${replyToId}`, JSON.stringify({ reportId: link.reportId }), kvOpts),
-  ]);
+  const putRes = await safeKvPut(env.REPORTS_KV, `rep:${link.reportId}`, JSON.stringify(record), kvOpts);
+  if (!putRes.ok) {
+    const reason = putRes.quotaExceeded
+      ? 'исчерпан дневной лимит записей Cloudflare KV (сбросится в 00:00 UTC)'
+      : 'временная ошибка Cloudflare KV';
+    await sendTelegramMessage(
+      env,
+      message.chat.id,
+      `⚠️ Не удалось сохранить ответ для игрока: ${reason}.`,
+      { reply_to_message_id: message.message_id }
+    );
+    return;
+  }
 
   const targetHint = record.answer
     ? ` по ответу «${escapeHtml(record.answer)}»`
@@ -795,9 +937,16 @@ async function handleCreateRoom(request, env, origin) {
     players: initialPlayers,
   };
 
-  await env.ROOMS_KV.put(`room:${code}`, JSON.stringify(room), {
+  const putRes = await safeKvPut(env.ROOMS_KV, `room:${code}`, JSON.stringify(room), {
     expirationTtl: ROOM_TTL_SECONDS,
   });
+  if (!putRes.ok) {
+    return jsonResponse(
+      { ok: false, error: putRes.quotaExceeded ? 'kv_quota_exceeded' : 'kv_write_failed' },
+      503,
+      origin
+    );
+  }
 
   const publicRoom = buildPublicRoomPayload(room, creatorPlayerId);
   return jsonResponse({ ok: true, code, room: publicRoom }, 201, origin);
@@ -826,7 +975,8 @@ async function handleGetRoom(request, env, origin, rawCode, viewerId = '') {
     return jsonResponse({ ok: false, error: 'room_not_found' }, 404, origin);
   }
 
-  const publicRoom = buildPublicRoomPayload(room, viewerId);
+  const enrichedRoom = await overlayLiveProgress(room);
+  const publicRoom = buildPublicRoomPayload(enrichedRoom, viewerId);
   return jsonResponse(
     {
       ok: true,
@@ -892,31 +1042,55 @@ async function handlePresenceRoom(request, env, origin, rawCode) {
   const players = Array.isArray(room.players) ? room.players.slice() : [];
   const existingIdx = players.findIndex((p) => p && String(p.playerId) === playerId);
   const now = Date.now();
+  let needsKvWrite = false;
 
   if (existingIdx !== -1) {
     const prev = players[existingIdx];
     const prevStatus = normalizePlayerStatus(prev);
-    // Never overwrite a finished player's score/rounds when they reopen the lobby.
-    if (prevStatus === 'finished' && reqStatus === 'lobby') {
+    const resolvedName = payload.name ? name : (prev.name || name);
+    const prevBuddy = sanitizeBuddyId(prev.buddyId);
+    const profileChanged = resolvedName !== String(prev.name || '') || buddyId !== prevBuddy;
+
+    // Never overwrite a finished or playing player's state when they reopen the lobby.
+    if ((prevStatus === 'finished' || prevStatus === 'playing') && reqStatus === 'lobby') {
+      if (profileChanged) {
+        players[existingIdx] = {
+          ...prev,
+          name: resolvedName,
+          buddyId,
+          updatedAt: now,
+        };
+        needsKvWrite = true;
+      }
+    } else if (prevStatus === 'lobby' && reqStatus === 'lobby') {
+      if (profileChanged) {
+        players[existingIdx] = {
+          ...prev,
+          name: resolvedName,
+          buddyId,
+          updatedAt: now,
+        };
+        needsKvWrite = true;
+      }
+    } else if (prevStatus === 'playing' && reqStatus === 'playing') {
+      // Mid-game round progress: keep in free Edge Cache + isolate Map to preserve the 1,000/day KV write quota.
+      await setLiveProgress(code, playerId, { currentRound, answeredCount, updatedAt: now });
       players[existingIdx] = {
         ...prev,
-        name: payload.name ? name : (prev.name || name),
+        name: resolvedName,
         buddyId,
+        currentRound,
+        answeredCount,
         updatedAt: now,
       };
-    } else if (prevStatus === 'playing' && reqStatus === 'lobby') {
-      // Keep active playing progress intact if lobby modal is simply reopened; only refresh name/buddy.
-      players[existingIdx] = {
-        ...prev,
-        name: payload.name ? name : (prev.name || name),
-        buddyId,
-        updatedAt: now,
-      };
+      needsKvWrite = profileChanged;
     } else {
+      // Durable status transition (lobby -> playing, or finished -> playing on replay).
+      await setLiveProgress(code, playerId, { currentRound, answeredCount, updatedAt: now });
       players[existingIdx] = {
         ...prev,
         playerId,
-        name,
+        name: resolvedName,
         buddyId,
         status: reqStatus,
         currentRound,
@@ -928,10 +1102,14 @@ async function handlePresenceRoom(request, env, origin, rawCode) {
         updatedAt: now,
         finishedAt: reqStatus === 'playing' ? 0 : (Number(prev.finishedAt) || 0),
       };
+      needsKvWrite = true;
     }
   } else {
     if (players.length >= MAX_ROOM_PLAYERS) {
       return jsonResponse({ ok: false, error: 'room_full' }, 409, origin);
+    }
+    if (reqStatus === 'playing') {
+      await setLiveProgress(code, playerId, { currentRound, answeredCount, updatedAt: now });
     }
     players.push({
       playerId,
@@ -947,6 +1125,7 @@ async function handlePresenceRoom(request, env, origin, rawCode) {
       updatedAt: now,
       finishedAt: 0,
     });
+    needsKvWrite = true;
   }
 
   const sortedPlayers = sortRoomPlayers(players);
@@ -955,15 +1134,25 @@ async function handlePresenceRoom(request, env, origin, rawCode) {
     players: sortedPlayers,
   };
 
-  const remainingTtl = room.expiresAt
-    ? Math.max(60, Math.min(ROOM_TTL_SECONDS, Math.ceil((room.expiresAt - now) / 1000)))
-    : ROOM_TTL_SECONDS;
+  if (needsKvWrite) {
+    const remainingTtl = room.expiresAt
+      ? Math.max(60, Math.min(ROOM_TTL_SECONDS, Math.ceil((room.expiresAt - now) / 1000)))
+      : ROOM_TTL_SECONDS;
 
-  await env.ROOMS_KV.put(`room:${code}`, JSON.stringify(updatedRoom), {
-    expirationTtl: remainingTtl,
-  });
+    const putRes = await safeKvPut(env.ROOMS_KV, `room:${code}`, JSON.stringify(updatedRoom), {
+      expirationTtl: remainingTtl,
+    });
+    if (!putRes.ok) {
+      return jsonResponse(
+        { ok: false, error: putRes.quotaExceeded ? 'kv_quota_exceeded' : 'kv_write_failed' },
+        503,
+        origin
+      );
+    }
+  }
 
-  const publicRoom = buildPublicRoomPayload(updatedRoom, playerId);
+  const enrichedRoom = await overlayLiveProgress(updatedRoom);
+  const publicRoom = buildPublicRoomPayload(enrichedRoom, playerId);
   return jsonResponse({ ok: true, code, room: publicRoom, players: publicRoom.players }, 200, origin);
 }
 
@@ -1060,11 +1249,20 @@ async function handleSubmitRoom(request, env, origin, rawCode) {
     ? Math.max(60, Math.min(ROOM_TTL_SECONDS, Math.ceil((room.expiresAt - Date.now()) / 1000)))
     : ROOM_TTL_SECONDS;
 
-  await env.ROOMS_KV.put(`room:${code}`, JSON.stringify(updatedRoom), {
+  const putRes = await safeKvPut(env.ROOMS_KV, `room:${code}`, JSON.stringify(updatedRoom), {
     expirationTtl: remainingTtl,
   });
+  if (!putRes.ok) {
+    return jsonResponse(
+      { ok: false, error: putRes.quotaExceeded ? 'kv_quota_exceeded' : 'kv_write_failed' },
+      503,
+      origin
+    );
+  }
 
-  const publicRoom = buildPublicRoomPayload(updatedRoom, playerId);
+  await clearLiveProgress(code, playerId);
+  const enrichedRoom = await overlayLiveProgress(updatedRoom);
+  const publicRoom = buildPublicRoomPayload(enrichedRoom, playerId);
   return jsonResponse({ ok: true, code, room: publicRoom, players: publicRoom.players }, 200, origin);
 }
 

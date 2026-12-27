@@ -647,3 +647,115 @@ test('worker.js: live presence, playing round progress, non-downgrade, and anti-
   assert.equal(hostRefreshJson.room.players[1].rounds[0].answer, 'Редкий ответ Гоги');
 });
 
+test('worker.js: KV write conservation (0 writes on mid-round updates & unchanged lobby) and graceful quota error', async () => {
+  let putCount = 0;
+  class CountingKV extends MockKV {
+    async put(key, value, opts) {
+      putCount += 1;
+      return super.put(key, value, opts);
+    }
+  }
+  const kv = new CountingKV();
+  const env = { ROOMS_KV: kv };
+  const DATA = loadDataModule();
+  const qIds = DATA.THEMES[0].promptIds.slice(0, 7);
+
+  // 1. Create room (1 write)
+  const createRes = await worker.fetch(
+    makeReq('POST', '/api/rooms', {
+      ip: '10.20.0.1',
+      body: {
+        mode: 'random',
+        questionIds: qIds,
+        creatorName: 'Хост',
+        creatorBuddy: 'krillion',
+        creatorPlayerId: 'player_kv_host',
+      },
+    }),
+    env
+  );
+  assert.equal(createRes.status, 201);
+  const { code } = await createRes.json();
+  assert.equal(putCount, 1);
+
+  // 2. Host reopens lobby with unchanged profile -> 0 extra writes
+  const noopLobby = await worker.fetch(
+    makeReq('POST', `/api/rooms/${code}/presence`, {
+      ip: '10.20.0.1',
+      body: { playerId: 'player_kv_host', name: 'Хост', buddyId: 'krillion', status: 'lobby' },
+    }),
+    env
+  );
+  assert.equal(noopLobby.status, 200);
+  assert.equal(putCount, 1, 'Unchanged lobby reopen must not write to KV');
+
+  // 3. Host transitions lobby -> playing round 1 (1 write -> total 2)
+  const startPlay = await worker.fetch(
+    makeReq('POST', `/api/rooms/${code}/presence`, {
+      ip: '10.20.0.1',
+      body: {
+        playerId: 'player_kv_host',
+        name: 'Хост',
+        buddyId: 'krillion',
+        status: 'playing',
+        currentRound: 1,
+        answeredCount: 0,
+      },
+    }),
+    env
+  );
+  assert.equal(startPlay.status, 200);
+  assert.equal(putCount, 2, 'lobby -> playing transition writes once to KV');
+
+  // 4. Mid-game rounds 2..7 -> 0 KV writes, yet GET still reflects round 6 / answered 5
+  for (let r = 2; r <= 6; r++) {
+    const step = await worker.fetch(
+      makeReq('POST', `/api/rooms/${code}/presence`, {
+        ip: '10.20.0.1',
+        body: {
+          playerId: 'player_kv_host',
+          name: 'Хост',
+          buddyId: 'krillion',
+          status: 'playing',
+          currentRound: r,
+          answeredCount: r - 1,
+        },
+      }),
+      env
+    );
+    assert.equal(step.status, 200);
+  }
+  assert.equal(putCount, 2, 'Mid-round updates must use 0 KV writes');
+
+  const getRoom = await worker.fetch(makeReq('GET', `/api/rooms/${code}`, { ip: '10.20.0.2' }), env);
+  assert.equal(getRoom.status, 200);
+  const getJson = await getRoom.json();
+  const hostState = getJson.room.players.find((p) => p.playerId === 'player_kv_host');
+  assert.equal(hostState.status, 'playing');
+  assert.equal(hostState.currentRound, 6);
+  assert.equal(hostState.answeredCount, 5);
+
+  // 5. Quota exceeded error on KV put returns clean 503 kv_quota_exceeded
+  const quotaKv = {
+    async get() { return null; },
+    async put() { throw new Error('KV put() limit exceeded for the day'); },
+  };
+  const quotaRes = await worker.fetch(
+    makeReq('POST', '/api/rooms', {
+      ip: '10.20.0.3',
+      body: {
+        mode: 'random',
+        questionIds: qIds,
+        creatorName: 'Тест',
+        creatorBuddy: 'krillion',
+        creatorPlayerId: 'player_kv_quota',
+      },
+    }),
+    { ROOMS_KV: quotaKv }
+  );
+  assert.equal(quotaRes.status, 503);
+  const quotaJson = await quotaRes.json();
+  assert.equal(quotaJson.error, 'kv_quota_exceeded');
+});
+
+
