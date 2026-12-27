@@ -361,7 +361,7 @@
   {
     "id": "talking-animal-movie",
     "text": "Назови фильм или мультфильм, где главный герой — говорящее животное",
-    "count": 227,
+    "count": 240,
     "strictShape": false
   },
   {
@@ -805,7 +805,7 @@
   {
     "id": "cis-music-artist",
     "text": "Назови русскоязычную группу или исполнителя (Россия и СНГ)",
-    "count": 700,
+    "count": 701,
     "strictShape": false
   },
   {
@@ -1135,7 +1135,7 @@
   {
     "id": "movie-villain",
     "text": "Назови известного злодея из фильмов, сериалов или мультфильмов",
-    "count": 235,
+    "count": 248,
     "strictShape": false
   },
   {
@@ -1447,7 +1447,7 @@
   {
     "id": "food-drink-brand",
     "text": "Назови известный бренд продуктов, сладостей или напитков из супермаркета",
-    "count": 232,
+    "count": 256,
     "strictShape": false
   },
   {
@@ -1537,7 +1537,7 @@
   {
     "id": "great-invention",
     "text": "Назови великое изобретение или открытие в истории человечества",
-    "count": 201,
+    "count": 217,
     "strictShape": false
   },
   {
@@ -1579,7 +1579,7 @@
   {
     "id": "famous-singer-solo",
     "text": "Назови легендарного сольного певца или певицу мира",
-    "count": 368,
+    "count": 385,
     "strictShape": false
   },
   {
@@ -2059,7 +2059,7 @@
   {
     "id": "color-in-name",
     "text": "Назови предмет, животное или явление, в названии которого есть цвет",
-    "count": 93,
+    "count": 174,
     "strictShape": false
   },
   {
@@ -2678,7 +2678,7 @@
 
   function fetchChunkWithRetry(promptId, attempt = 0) {
     const opts = attempt > 0 ? { cache: 'reload' } : undefined;
-    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261215a`, opts)
+    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261227a`, opts)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status} for ${promptId}`);
         return res.json();
