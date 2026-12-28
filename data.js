@@ -415,7 +415,7 @@
   {
     "id": "space-object",
     "text": "Назови космический объект (планету, спутник, звезду или созвездие)",
-    "count": 451,
+    "count": 502,
     "strictShape": false
   },
   {
@@ -583,7 +583,7 @@
   {
     "id": "sea-creature",
     "text": "Назови морского обитателя (кроме кита и акулы)",
-    "count": 707,
+    "count": 744,
     "strictShape": false
   },
   {
@@ -919,7 +919,7 @@
   {
     "id": "famous-salad",
     "text": "Назови салат (любой кухни мира)",
-    "count": 179,
+    "count": 208,
     "strictShape": false
   },
   {
@@ -1213,7 +1213,7 @@
   {
     "id": "game-studio",
     "text": "Назови известную студию разработки или издателя видеоигр",
-    "count": 190,
+    "count": 245,
     "strictShape": false
   },
   {
@@ -1327,7 +1327,7 @@
   {
     "id": "airport-plane-item",
     "text": "Назови предмет, место или явление в аэропорту и самолёте",
-    "count": 145,
+    "count": 180,
     "strictShape": false
   },
   {
@@ -1717,7 +1717,7 @@
   {
     "id": "grammar-ru-term",
     "text": "Назови термин из русского языка, грамматики или лингвистики",
-    "count": 187,
+    "count": 238,
     "strictShape": false
   },
   {
@@ -1891,13 +1891,13 @@
   {
     "id": "card-game",
     "text": "Назови карточную игру или пасьянс",
-    "count": 95,
+    "count": 127,
     "strictShape": false
   },
   {
     "id": "chess-term",
     "text": "Назови шахматную фигуру, дебют или шахматный термин",
-    "count": 99,
+    "count": 143,
     "strictShape": false
   },
   {
@@ -2485,7 +2485,7 @@
   {
     "id": "natural-disaster",
     "text": "Назови стихийное бедствие или природную катастрофу",
-    "count": 43,
+    "count": 67,
     "strictShape": false
   },
   {
@@ -2678,7 +2678,7 @@
 
   function fetchChunkWithRetry(promptId, attempt = 0) {
     const opts = attempt > 0 ? { cache: 'reload' } : undefined;
-    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261227g`, opts)
+    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261228a`, opts)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status} for ${promptId}`);
         return res.json();
