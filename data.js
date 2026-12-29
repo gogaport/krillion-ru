@@ -685,7 +685,7 @@
   {
     "id": "dance-style",
     "text": "Назови танец или танцевальное направление",
-    "count": 303,
+    "count": 309,
     "strictShape": false
   },
   {
@@ -961,7 +961,7 @@
   {
     "id": "movie-actor",
     "text": "Назови известного актёра или актрису кино",
-    "count": 1919,
+    "count": 1925,
     "strictShape": false
   },
   {
@@ -1699,7 +1699,7 @@
   {
     "id": "math-term-theorem",
     "text": "Назови математический термин, теорему или понятие",
-    "count": 198,
+    "count": 218,
     "strictShape": false
   },
   {
@@ -1765,7 +1765,7 @@
   {
     "id": "famous-athlete",
     "text": "Назови легендарного спортсмена (футбол, бокс, ММА, теннис, Ф1, баскетбол, хоккей и др.)",
-    "count": 289,
+    "count": 382,
     "strictShape": false
   },
   {
@@ -2419,13 +2419,13 @@
   {
     "id": "database-cloud-devops",
     "text": "Назови базу данных, облачную платформу или инструмент разработки / DevOps",
-    "count": 89,
+    "count": 111,
     "strictShape": false
   },
   {
     "id": "esports-org-team",
     "text": "Назови известную киберспортивную команду или организацию",
-    "count": 89,
+    "count": 115,
     "strictShape": false
   },
   {
@@ -2449,7 +2449,7 @@
   {
     "id": "striped-spotted-animal",
     "text": "Назови животное с полосками или пятнами на теле",
-    "count": 62,
+    "count": 72,
     "strictShape": false
   },
   {
@@ -2678,7 +2678,7 @@
 
   function fetchChunkWithRetry(promptId, attempt = 0) {
     const opts = attempt > 0 ? { cache: 'reload' } : undefined;
-    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261228a`, opts)
+    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261229a`, opts)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status} for ${promptId}`);
         return res.json();
