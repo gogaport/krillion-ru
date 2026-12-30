@@ -1381,7 +1381,7 @@
   {
     "id": "internet-meme",
     "text": "Назови известный интернет-мем или мемного персонажа",
-    "count": 196,
+    "count": 228,
     "strictShape": false
   },
   {
@@ -2011,7 +2011,7 @@
   {
     "id": "tv-game-show",
     "text": "Назови известную телевикторину или игровое телешоу (российское или мировое)",
-    "count": 87,
+    "count": 127,
     "strictShape": false
   },
   {
@@ -2041,7 +2041,7 @@
   {
     "id": "book-bestseller-ru",
     "text": "Назови известную детскую книгу или сказочную повесть",
-    "count": 90,
+    "count": 145,
     "strictShape": false
   },
   {
@@ -2059,7 +2059,7 @@
   {
     "id": "color-in-name",
     "text": "Назови предмет, животное или явление, в названии которого есть цвет",
-    "count": 174,
+    "count": 238,
     "strictShape": false
   },
   {
@@ -2678,7 +2678,7 @@
 
   function fetchChunkWithRetry(promptId, attempt = 0) {
     const opts = attempt > 0 ? { cache: 'reload' } : undefined;
-    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261229a`, opts)
+    return fetch(`./db/${encodeURIComponent(promptId)}.json?v=20261230a`, opts)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status} for ${promptId}`);
         return res.json();
